@@ -1,0 +1,8 @@
+{
+  "name": "ATHEER Trading Pro",
+  "description": "Real-time algorithmic trading platform and Capital.com execution workstation with live market data, customizable strategies, centralized risk controls, and order reconciliation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
