@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "UserRoot": {
+      "title": "UserRoot",
+      "description": "Master parent account record gating access to all user-owned trading subcollections.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "preferredEnvironment": { "type": "string", "enum": ["demo", "live"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "preferredEnvironment", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII storage for authenticated workstation operator.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "StrategyDocument": {
+      "title": "StrategyDocument",
+      "description": "Versioned algorithmic trading strategy definition persisted per operator.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "strategyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "template": {
+          "type": "string",
+          "enum": [
+            "EMA_CROSSOVER",
+            "RSI_MEAN_REVERSION",
+            "ATR_BREAKOUT",
+            "MACD_MOMENTUM",
+            "PULLBACK_TREND",
+            "VOLATILITY_SQUEEZE",
+            "MULTI_TIMEFRAME",
+            "AI_ASSISTED"
+          ]
+        },
+        "epic": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "resolution": {
+          "type": "string",
+          "enum": ["MINUTE", "MINUTE_5", "MINUTE_15", "MINUTE_30", "HOUR", "HOUR_4", "DAY", "WEEK"]
+        },
+        "orderSize": { "type": "number" },
+        "maxCapitalExposure": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "armed": { "type": "boolean" },
+        "version": { "type": "number" },
+        "parameters": { "type": "object" },
+        "orchestratorStatus": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "strategyId",
+        "name",
+        "template",
+        "epic",
+        "resolution",
+        "orderSize",
+        "maxCapitalExposure",
+        "enabled",
+        "armed",
+        "version",
+        "parameters",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RiskPolicyDocument": {
+      "title": "RiskPolicyDocument",
+      "description": "Central Risk Engine limits and autonomy guardrails.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "killSwitchActive": { "type": "boolean" },
+        "maxDailyLoss": { "type": "number" },
+        "maxGrossExposure": { "type": "number" },
+        "maxSingleOrderSize": { "type": "number" },
+        "maxOpenPositions": { "type": "number" },
+        "maxFeedStalenessMs": { "type": "number" },
+        "minSecondsBetweenStrategyOrders": { "type": "number" },
+        "haltOnReconciliationMismatch": { "type": "boolean" },
+        "maxCorrelationExposure": { "type": "number" },
+        "autoLifecycleManagement": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "killSwitchActive",
+        "maxDailyLoss",
+        "maxGrossExposure",
+        "maxSingleOrderSize",
+        "maxOpenPositions",
+        "maxFeedStalenessMs",
+        "minSecondsBetweenStrategyOrders",
+        "haltOnReconciliationMismatch",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderLedgerDocument": {
+      "title": "OrderLedgerDocument",
+      "description": "Durable OMS order ledger record with idempotency key and Capital.com confirmation reference.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "internalOrderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "source": { "type": "string", "enum": ["MANUAL", "STRATEGY", "LIFECYCLE"] },
+        "action": { "type": "string", "enum": ["OPEN", "CLOSE", "MODIFY", "CANCEL"] },
+        "epic": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "orderKind": { "type": "string", "enum": ["MARKET", "LIMIT", "STOP"] },
+        "direction": { "type": "string", "enum": ["BUY", "SELL"] },
+        "size": { "type": "number" },
+        "state": {
+          "type": "string",
+          "enum": [
+            "PENDING_RISK",
+            "REJECTED",
+            "APPROVED",
+            "SUBMITTED",
+            "PENDING_CONFIRMATION",
+            "CONFIRMED",
+            "BROKER_REJECTED",
+            "UNRESOLVED"
+          ]
+        },
+        "dealReference": { "type": "string", "maxLength": 128 },
+        "dealId": { "type": "string", "maxLength": 128 },
+        "reservedExposure": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "internalOrderId",
+        "idempotencyKey",
+        "source",
+        "epic",
+        "orderKind",
+        "direction",
+        "size",
+        "state",
+        "createdAtMs",
+        "updatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RiskAuditDocument": {
+      "title": "RiskAuditDocument",
+      "description": "Immutable pre-trade risk engine decision audit entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "auditId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "internalOrderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "source": { "type": "string", "enum": ["MANUAL", "STRATEGY", "LIFECYCLE"] },
+        "epic": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "direction": { "type": "string", "enum": ["BUY", "SELL"] },
+        "size": { "type": "number" },
+        "approved": { "type": "boolean" },
+        "reasons": { "type": "array" },
+        "estimatedExposure": { "type": "number" },
+        "timestampMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "auditId",
+        "internalOrderId",
+        "source",
+        "epic",
+        "direction",
+        "size",
+        "approved",
+        "reasons",
+        "estimatedExposure",
+        "timestampMs",
+        "createdAt"
+      ]
+    },
+    "LifecycleEventDocument": {
+      "title": "LifecycleEventDocument",
+      "description": "Immutable position trade lifecycle action log (trailing, tightening, invalidation, close).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dealId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "epic": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "stage": { "type": "string", "enum": ["ENTRY", "PROTECT", "TRAIL", "RE_EVALUATE", "EXIT"] },
+        "action": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "timestampMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "eventId", "dealId", "epic", "stage", "action", "reason", "timestampMs", "createdAt"]
+    },
+    "RegimeSnapshotDocument": {
+      "title": "RegimeSnapshotDocument",
+      "description": "Market intelligence regime snapshot captured for an instrument and timeframe.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "snapshotId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "epic": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "resolution": { "type": "string", "maxLength": 24 },
+        "regime": {
+          "type": "string",
+          "enum": ["TRENDING", "RANGING", "HIGH_VOLATILITY", "LOW_VOLATILITY", "REVERSAL", "ABNORMAL"]
+        },
+        "confidence": { "type": "number" },
+        "trendDirection": { "type": "string", "enum": ["BULLISH", "BEARISH", "NEUTRAL"] },
+        "timestampMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "snapshotId", "epic", "resolution", "regime", "confidence", "trendDirection", "timestampMs", "createdAt"]
+    },
+    "ReconciliationRunDocument": {
+      "title": "ReconciliationRunDocument",
+      "description": "Broker reconciliation verification run record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "runId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checkedAtMs": { "type": "number" },
+        "brokerPositionCount": { "type": "number" },
+        "brokerWorkingOrderCount": { "type": "number" },
+        "unresolvedOrdersCount": { "type": "number" },
+        "discrepancies": { "type": "array" },
+        "inSync": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "runId",
+        "checkedAtMs",
+        "brokerPositionCount",
+        "brokerWorkingOrderCount",
+        "unresolvedOrdersCount",
+        "discrepancies",
+        "inSync",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserRoot" },
+      "description": "User workspace root document controlling relational ownership."
+    },
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated PII profile record for the authenticated operator."
+    },
+    "/users/{userId}/strategies/{strategyId}": {
+      "schema": { "$ref": "#/entities/StrategyDocument" },
+      "description": "Persistent strategy definitions and backtest metadata."
+    },
+    "/users/{userId}/riskPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/RiskPolicyDocument" },
+      "description": "Central Risk Engine thresholds and lifecycle autonomy configuration."
+    },
+    "/users/{userId}/orderLedger/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderLedgerDocument" },
+      "description": "Durable OMS order execution & Capital.com confirmation ledger."
+    },
+    "/users/{userId}/riskAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/RiskAuditDocument" },
+      "description": "Append-only pre-trade Risk Engine audit records."
+    },
+    "/users/{userId}/lifecycleEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/LifecycleEventDocument" },
+      "description": "Append-only autonomous trade lifecycle actions and protections."
+    },
+    "/users/{userId}/regimeSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/RegimeSnapshotDocument" },
+      "description": "Historical market intelligence regime classifications."
+    },
+    "/users/{userId}/reconciliationRuns/{runId}": {
+      "schema": { "$ref": "#/entities/ReconciliationRunDocument" },
+      "description": "Immutable broker state reconciliation verification logs."
+    }
+  }
+}

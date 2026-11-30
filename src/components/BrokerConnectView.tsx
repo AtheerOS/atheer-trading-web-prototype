@@ -220,8 +220,9 @@ export const BrokerConnectView: React.FC<BrokerConnectViewProps> = ({
             <div className="mb-5 flex items-start gap-2.5 rounded-md border border-amber-500/30 bg-amber-950/25 px-3.5 py-3 text-xs text-amber-200">
               <ShieldAlert className="mt-0.5 h-4 w-4 text-amber-400 shrink-0" />
               <span>
-                Live mode routes real orders to your funded Capital.com account. Automated
-                strategies always start disarmed and require manual arming per strategy.
+                Live mode connects to Capital.com&apos;s production gateway. Server-side Live order
+                routing remains blocked by default unless <code className="text-amber-100">CAP_ALLOW_LIVE_TRADING=true</code>{' '}
+                is explicitly enabled, and automated strategies always start disarmed.
               </span>
             </div>
           )}

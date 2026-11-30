@@ -242,6 +242,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
             instrument={activeInstrument}
             quote={activeQuote}
             riskPolicy={snapshot.riskPolicy}
+            health={snapshot.health}
             onOrderSubmitted={onOrderSubmitted}
           />
 
@@ -489,6 +490,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-100">{ord.epic}</td>
                       <td className="px-4 py-2.5 font-mono tabular-nums text-slate-200">
+                        {ord.action && ord.action !== 'OPEN' ? `${ord.action} ` : ''}
                         {ord.direction} {ord.size} ({ord.orderKind})
                       </td>
                       <td

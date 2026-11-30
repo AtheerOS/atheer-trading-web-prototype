@@ -39,6 +39,10 @@ const VALID_TEMPLATES: StrategyTemplateId[] = [
   'RSI_MEAN_REVERSION',
   'ATR_BREAKOUT',
   'MACD_MOMENTUM',
+  'PULLBACK_TREND',
+  'VOLATILITY_SQUEEZE',
+  'MULTI_TIMEFRAME',
+  'AI_ASSISTED',
 ];
 
 function extractBearerToken(req: Request): string | undefined {
@@ -53,6 +57,7 @@ function isValidEpic(epic: unknown): epic is string {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   const sessionManager = new SessionManager();
@@ -138,6 +143,18 @@ async function startServer() {
 
   app.get('/api/workspace/snapshot', requireBrokerSession, (req, res) => {
     res.json(req.tradingSession!.getSnapshot());
+  });
+
+  app.post('/api/workspace/hydrate', requireBrokerSession, (req, res) => {
+    const body = req.body ?? {};
+    const snapshot = req.tradingSession!.hydrateWorkspace({
+      strategies: Array.isArray(body.strategies) ? body.strategies : undefined,
+      riskPolicy: body.riskPolicy && typeof body.riskPolicy === 'object' ? body.riskPolicy : undefined,
+      orderLedger: Array.isArray(body.orderLedger) ? body.orderLedger : undefined,
+      lifecycleEvents: Array.isArray(body.lifecycleEvents) ? body.lifecycleEvents : undefined,
+      riskAudits: Array.isArray(body.riskAudits) ? body.riskAudits : undefined,
+    });
+    res.json({ snapshot });
   });
 
   app.put('/api/broker/account', requireBrokerSession, async (req, res, next) => {
@@ -307,13 +324,27 @@ async function startServer() {
     }
   });
 
+  const parseOptionalNullablePositive = (val: unknown, field: string): number | null | undefined => {
+    if (val === null) return null;
+    if (val === undefined || val === '') return undefined;
+    const num = Number(val);
+    if (!Number.isFinite(num) || num <= 0) {
+      throw new CapitalApiError(`${field} must be a positive finite number`, 400);
+    }
+    return num;
+  };
+
   app.put('/api/positions/:dealId', requireBrokerSession, async (req, res, next) => {
     try {
+      const dealId = req.params.dealId?.trim();
+      if (!dealId) {
+        res.status(400).json({ error: 'Valid dealId is required' });
+        return;
+      }
       const { stopLevel, profitLevel, guaranteedStop, trailingStop } = req.body ?? {};
-      const result = await req.tradingSession!.modifyPosition(req.params.dealId, {
-        stopLevel: stopLevel === null ? null : stopLevel !== undefined && stopLevel !== '' ? Number(stopLevel) : undefined,
-        profitLevel:
-          profitLevel === null ? null : profitLevel !== undefined && profitLevel !== '' ? Number(profitLevel) : undefined,
+      const result = await req.tradingSession!.modifyPosition(dealId, {
+        stopLevel: parseOptionalNullablePositive(stopLevel, 'stopLevel'),
+        profitLevel: parseOptionalNullablePositive(profitLevel, 'profitLevel'),
         guaranteedStop: guaranteedStop !== undefined ? Boolean(guaranteedStop) : undefined,
         trailingStop: trailingStop !== undefined ? Boolean(trailingStop) : undefined,
       });
@@ -325,7 +356,12 @@ async function startServer() {
 
   app.delete('/api/positions/:dealId', requireBrokerSession, async (req, res, next) => {
     try {
-      const result = await req.tradingSession!.closePosition(req.params.dealId);
+      const dealId = req.params.dealId?.trim();
+      if (!dealId) {
+        res.status(400).json({ error: 'Valid dealId is required' });
+        return;
+      }
+      const result = await req.tradingSession!.closePosition(dealId);
       res.json(result);
     } catch (err) {
       next(err);
@@ -334,12 +370,24 @@ async function startServer() {
 
   app.put('/api/workingorders/:dealId', requireBrokerSession, async (req, res, next) => {
     try {
+      const dealId = req.params.dealId?.trim();
+      if (!dealId) {
+        res.status(400).json({ error: 'Valid dealId is required' });
+        return;
+      }
       const { level, stopLevel, profitLevel } = req.body ?? {};
-      const result = await req.tradingSession!.modifyWorkingOrder(req.params.dealId, {
-        level: level !== undefined && level !== '' ? Number(level) : undefined,
-        stopLevel: stopLevel === null ? null : stopLevel !== undefined && stopLevel !== '' ? Number(stopLevel) : undefined,
-        profitLevel:
-          profitLevel === null ? null : profitLevel !== undefined && profitLevel !== '' ? Number(profitLevel) : undefined,
+      let parsedLevel: number | undefined;
+      if (level !== undefined && level !== '') {
+        parsedLevel = Number(level);
+        if (!Number.isFinite(parsedLevel) || parsedLevel <= 0) {
+          res.status(400).json({ error: 'level must be a positive finite number' });
+          return;
+        }
+      }
+      const result = await req.tradingSession!.modifyWorkingOrder(dealId, {
+        level: parsedLevel,
+        stopLevel: parseOptionalNullablePositive(stopLevel, 'stopLevel'),
+        profitLevel: parseOptionalNullablePositive(profitLevel, 'profitLevel'),
       });
       res.json(result);
     } catch (err) {
@@ -411,7 +459,28 @@ async function startServer() {
 
   app.patch('/api/strategies/:id', requireBrokerSession, (req, res, next) => {
     try {
-      const strategy = req.tradingSession!.updateStrategy(req.params.id, req.body ?? {});
+      const body = req.body ?? {};
+      if (body.orderSize !== undefined) {
+        const num = Number(body.orderSize);
+        if (!Number.isFinite(num) || num <= 0) {
+          res.status(400).json({ error: 'orderSize must be a positive finite number' });
+          return;
+        }
+        body.orderSize = num;
+      }
+      if (body.maxCapitalExposure !== undefined) {
+        const num = Number(body.maxCapitalExposure);
+        if (!Number.isFinite(num) || num <= 0) {
+          res.status(400).json({ error: 'maxCapitalExposure must be a positive finite number' });
+          return;
+        }
+        body.maxCapitalExposure = num;
+      }
+      if (body.epic !== undefined && !isValidEpic(body.epic)) {
+        res.status(400).json({ error: 'Valid instrument epic is required' });
+        return;
+      }
+      const strategy = req.tradingSession!.updateStrategy(req.params.id, body);
       res.json({ strategy });
     } catch (err) {
       next(err);
@@ -433,9 +502,107 @@ async function startServer() {
     res.json({ deleted: true });
   });
 
+  app.post('/api/strategies/:id/backtest', requireBrokerSession, async (req, res, next) => {
+    try {
+      const summary = await req.tradingSession!.backtestStrategy(req.params.id);
+      res.json({ backtest: summary });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Market Intelligence, Advisory AI & Trade Lifecycle Management
+  app.get('/api/intelligence/:epic', requireBrokerSession, async (req, res, next) => {
+    try {
+      if (!isValidEpic(req.params.epic)) {
+        res.status(400).json({ error: 'Invalid epic identifier' });
+        return;
+      }
+      const resParam = req.query.resolution as ChartResolution;
+      const resolution: ChartResolution = VALID_RESOLUTIONS.includes(resParam)
+        ? resParam
+        : 'MINUTE_15';
+      const report = await req.tradingSession!.computeIntelligenceForEpic(
+        req.params.epic,
+        resolution,
+      );
+      res.json({ report });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/intelligence/ai-advisory', requireBrokerSession, async (req, res, next) => {
+    try {
+      const insight = await req.tradingSession!.runAiAdvisoryAnalysis();
+      res.json({ advisory: insight });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.patch('/api/positions/:dealId/lifecycle', requireBrokerSession, (req, res, next) => {
+    try {
+      const dealId = req.params.dealId?.trim();
+      if (!dealId) {
+        res.status(400).json({ error: 'Valid dealId is required' });
+        return;
+      }
+      const { autoManaged, trailingMode } = req.body ?? {};
+      const validModes = ['ATR_DYNAMIC', 'STRUCTURE', 'OFF'];
+      const mode = validModes.includes(trailingMode) ? trailingMode : undefined;
+      const state = req.tradingSession!.setPositionLifecycleConfig(dealId, {
+        autoManaged: autoManaged !== undefined ? Boolean(autoManaged) : undefined,
+        trailingMode: mode,
+      });
+      res.json({ lifecycleState: state });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/lifecycle/evaluate', requireBrokerSession, async (req, res, next) => {
+    try {
+      const events = await req.tradingSession!.evaluateOpenPositionsLifecycle();
+      res.json({ events });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Risk Authority & Reconciliation
   app.put('/api/risk/policy', requireBrokerSession, (req, res) => {
-    const policy = req.tradingSession!.updateRiskPolicy(req.body ?? {});
+    const body = req.body ?? {};
+    const sanitized: Record<string, unknown> = {};
+    const positiveNumberFields = [
+      'maxDailyLoss',
+      'maxGrossExposure',
+      'maxSingleOrderSize',
+      'maxOpenPositions',
+      'maxFeedStalenessMs',
+      'minSecondsBetweenStrategyOrders',
+      'maxCorrelationExposure',
+    ] as const;
+    for (const field of positiveNumberFields) {
+      if (body[field] !== undefined) {
+        const val = Number(body[field]);
+        if (!Number.isFinite(val) || val <= 0) {
+          res.status(400).json({ error: `${field} must be a positive finite number` });
+          return;
+        }
+        sanitized[field] = val;
+      }
+    }
+    if (body.killSwitchActive !== undefined) {
+      sanitized.killSwitchActive = Boolean(body.killSwitchActive);
+    }
+    if (body.haltOnReconciliationMismatch !== undefined) {
+      sanitized.haltOnReconciliationMismatch = Boolean(body.haltOnReconciliationMismatch);
+    }
+    if (body.autoLifecycleManagement !== undefined) {
+      sanitized.autoLifecycleManagement = Boolean(body.autoLifecycleManagement);
+    }
+    const policy = req.tradingSession!.updateRiskPolicy(sanitized);
     res.json({ riskPolicy: policy });
   });
 
@@ -483,6 +650,11 @@ async function startServer() {
     wss.handleUpgrade(request, socket, head, (ws) => {
       session.attachClientWs(ws);
     });
+  });
+
+  // Return JSON 404 for unmatched API routes before SPA fallback
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
   });
 
   // Vite dev middleware vs production static assets

@@ -6,6 +6,7 @@ import type {
   OrderDirection,
   OrderLedgerRecord,
   RiskPolicy,
+  SystemHealth,
   WorkingOrderType,
 } from '../types/trading';
 import { submitMarketOrder, submitWorkingOrder } from '../lib/api';
@@ -15,6 +16,7 @@ interface OrderTicketProps {
   instrument: MarketInstrument | null;
   quote: LiveQuote | null;
   riskPolicy: RiskPolicy;
+  health?: SystemHealth;
   onOrderSubmitted: (record: OrderLedgerRecord) => void;
 }
 
@@ -23,6 +25,7 @@ export const OrderTicket: React.FC<OrderTicketProps> = ({
   instrument,
   quote,
   riskPolicy,
+  health,
   onOrderSubmitted,
 }) => {
   const [orderMode, setOrderMode] = useState<'MARKET' | WorkingOrderType>('MARKET');
@@ -262,6 +265,26 @@ export const OrderTicket: React.FC<OrderTicketProps> = ({
           </label>
         )}
       </div>
+
+      {health && !health.liveExecutionAllowed && (
+        <div className="mt-3 flex items-center gap-2 rounded border border-amber-500/35 bg-amber-950/35 px-3 py-2 text-xs text-amber-200">
+          <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0" />
+          LIVE order routing is blocked by server safety guard (DEMO verification only).
+        </div>
+      )}
+
+      {health && !health.wsConnected && (
+        <div className="mt-3 flex items-center gap-2 rounded border border-amber-500/35 bg-amber-950/35 px-3 py-2 text-xs text-amber-200">
+          <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0" />
+          Capital.com live WebSocket disconnected — new orders blocked by Risk Engine.
+        </div>
+      )}
+
+      {instrument && instrument.marketStatus.toUpperCase() !== 'TRADEABLE' && (
+        <div className="mt-3 flex items-center gap-2 rounded border border-slate-400/25 bg-[#0B1120] px-3 py-2 text-xs text-slate-300">
+          Market status: {instrument.marketStatus} (Risk Engine allows TRADEABLE markets only).
+        </div>
+      )}
 
       {riskPolicy.killSwitchActive && (
         <div className="mt-3 flex items-center gap-2 rounded border border-red-500/35 bg-red-950/35 px-3 py-2 text-xs text-red-200">

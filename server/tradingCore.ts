@@ -6,20 +6,36 @@ import {
   CapitalStreamClient,
 } from './capitalClient.ts';
 import { computeIndicatorSnapshot, evaluateStrategy } from './indicators.ts';
+import {
+  buildMarketIntelligenceReport,
+  computeCrossAssetCorrelations,
+} from './marketIntelligence.ts';
+import {
+  evaluateOrchestratorGate,
+  runStrategyBacktest,
+} from './strategyOrchestrator.ts';
+import { evaluatePositionLifecycle } from './tradeLifecycle.ts';
+import { generateAdvisoryIntelligence } from './aiIntelligence.ts';
 import type {
   AccountPreferences,
   ActivityItem,
+  AiAdvisoryInsight,
+  BacktestSummary,
   BrokerAccount,
   BrokerEnvironment,
   BrokerSessionInfo,
   ChartResolution,
   ClientSentiment,
+  CorrelationPair,
+  LifecycleEventRecord,
   LiveQuote,
   MarketInstrument,
+  MarketIntelligenceReport,
   MarketNode,
   OhlcCandle,
   OrderDirection,
   OrderLedgerRecord,
+  PositionLifecycleState,
   PositionRecord,
   ReconciliationReport,
   RiskDecisionAudit,
@@ -38,6 +54,8 @@ import type {
 } from '../src/types/trading.ts';
 
 const DEFAULT_MULTI_ASSET_EPICS = [
+  'BTCUSD',
+  'ETHUSD',
   'EURUSD',
   'GBPUSD',
   'USDJPY',
@@ -46,8 +64,6 @@ const DEFAULT_MULTI_ASSET_EPICS = [
   'US100',
   'US500',
   'DE40',
-  'BTCUSD',
-  'ETHUSD',
 ];
 
 const DEFAULT_STRATEGY_PARAMS: StrategyParameters = {
@@ -113,17 +129,27 @@ export class TradingSession {
     maxFeedStalenessMs: 15000,
     minSecondsBetweenStrategyOrders: 30,
     haltOnReconciliationMismatch: false,
+    maxCorrelationExposure: 2,
+    autoLifecycleManagement: true,
   };
   private riskAudits: RiskDecisionAudit[] = [];
   private reservedExposure = 0;
   private riskMutex: Promise<void> = Promise.resolve();
   private reconciliation: ReconciliationReport | null = null;
 
+  private marketIntelligence = new Map<string, MarketIntelligenceReport>();
+  private correlations: CorrelationPair[] = [];
+  private lifecycleStates = new Map<string, PositionLifecycleState>();
+  private lifecycleEvents: LifecycleEventRecord[] = [];
+  private aiAdvisory: AiAdvisoryInsight | null = null;
+  private lifecycleBusyDeals = new Set<string>();
+
   private wsClients = new Set<WebSocket>();
   private keepaliveTimer: NodeJS.Timeout | null = null;
   private strategyTimer: NodeJS.Timeout | null = null;
   private lastRestOk = true;
   private destroyed = false;
+  private readonly disableBackgroundTimers: boolean;
 
   constructor(
     sessionToken: string,
@@ -141,9 +167,11 @@ export class TradingSession {
     preferences: AccountPreferences | null,
     serverTime?: string,
     restLatencyMs?: number,
+    options?: { disableSocket?: boolean; disableBackgroundTimers?: boolean },
   ) {
     this.sessionToken = sessionToken;
     this.rest = rest;
+    this.disableBackgroundTimers = Boolean(options?.disableBackgroundTimers);
 
     this.info = {
       connected: true,
@@ -160,22 +188,37 @@ export class TradingSession {
       lastKeepaliveAt: Date.now(),
     };
 
-    this.stream = new CapitalStreamClient(auth.cst, auth.securityToken, {
-      onStatusChange: (connected) => {
-        this.info.wsConnected = connected;
-        this.broadcast({ type: 'health', payload: this.getHealth() });
+    this.stream = new CapitalStreamClient(
+      auth.cst,
+      auth.securityToken,
+      {
+        onStatusChange: (connected) => this.handleStreamStatusChange(connected),
+        onQuote: (quote) => this.handleIncomingQuote(quote),
+        onOhlc: (epic, resolution, candle) => this.handleIncomingOhlc(epic, resolution, candle),
       },
-      onQuote: (quote) => {
-        this.quotes.set(quote.epic, quote);
-        this.updateInstrumentSnapshotFromQuote(quote);
-        this.updateCurrentCandlesFromQuote(quote);
-        this.broadcast({ type: 'quote', payload: quote });
-      },
-      onOhlc: (epic, resolution, candle) => {
-        this.upsertCandle(epic, resolution, candle);
-        this.broadcast({ type: 'candle', payload: { epic, resolution, candle } });
-      },
-    });
+      { disableSocket: options?.disableSocket },
+    );
+  }
+
+  handleStreamStatusChange(connected: boolean): void {
+    this.info.wsConnected = connected;
+    this.broadcast({ type: 'health', payload: this.getHealth() });
+  }
+
+  handleIncomingQuote(quote: LiveQuote): void {
+    this.quotes.set(quote.epic, quote);
+    this.updateInstrumentSnapshotFromQuote(quote);
+    this.updateCurrentCandlesFromQuote(quote);
+    this.broadcast({ type: 'quote', payload: quote });
+  }
+
+  handleIncomingOhlc(epic: string, resolution: ChartResolution, candle: OhlcCandle): void {
+    this.upsertCandle(epic, resolution, candle);
+    this.broadcast({ type: 'candle', payload: { epic, resolution, candle } });
+  }
+
+  private isLiveTradingAllowed(): boolean {
+    return process.env.CAP_ALLOW_LIVE_TRADING === 'true';
   }
 
   async initialize(): Promise<void> {
@@ -223,9 +266,10 @@ export class TradingSession {
     }
 
     const validEpics = discovered.map((m) => m.epic).filter(Boolean);
+    const tradeableEpic = discovered.find((m) => m.marketStatus?.toUpperCase() === 'TRADEABLE')?.epic;
     const posEpics = this.positions.map((p) => p.epic).filter(Boolean);
     this.pinnedEpics = Array.from(new Set([...posEpics, ...validEpics])).slice(0, 25);
-    this.activeChartEpic = this.pinnedEpics[0] ?? validEpics[0] ?? null;
+    this.activeChartEpic = tradeableEpic ?? this.pinnedEpics[0] ?? validEpics[0] ?? null;
 
     if (this.activeChartEpic) {
       try {
@@ -240,7 +284,7 @@ export class TradingSession {
     }
 
     // Seed two ready-to-configure strategies (DISARMED by default per safety gate)
-    const primaryEpic = this.activeChartEpic ?? 'EURUSD';
+    const primaryEpic = this.activeChartEpic ?? 'BTCUSD';
     const secondaryEpic = this.pinnedEpics.find((e) => e !== primaryEpic) ?? primaryEpic;
     const primaryMinSize = this.instruments.get(primaryEpic)?.minDealSize ?? 0.1;
     const secondaryMinSize = this.instruments.get(secondaryEpic)?.minDealSize ?? 0.1;
@@ -256,7 +300,11 @@ export class TradingSession {
         maxCapitalExposure: 15000,
         enabled: true,
         armed: false,
-        parameters: { ...DEFAULT_STRATEGY_PARAMS },
+        version: 1,
+        orchestratorStatus: 'ELIGIBLE',
+        orchestratorReason: 'Awaiting live market regime evaluation',
+        lastBacktest: null,
+        parameters: { ...DEFAULT_STRATEGY_PARAMS, trailingStopAtrMult: 1.6, enableAutoLifecycle: true },
         lastIndicator: null,
         lastSignal: null,
         lastEvaluatedAt: null,
@@ -273,6 +321,10 @@ export class TradingSession {
         maxCapitalExposure: 10000,
         enabled: false,
         armed: false,
+        version: 1,
+        orchestratorStatus: 'ELIGIBLE',
+        orchestratorReason: 'Paused until enabled',
+        lastBacktest: null,
         parameters: { ...DEFAULT_STRATEGY_PARAMS, rsiPeriod: 14, rsiOversold: 28, rsiOverbought: 72 },
         lastIndicator: null,
         lastSignal: null,
@@ -296,18 +348,20 @@ export class TradingSession {
       inSync: true,
     };
 
-    // 5. Keepalive & periodic reconciliation (every 4 minutes < 10m Capital.com timeout)
-    this.keepaliveTimer = setInterval(() => {
-      void this.performKeepalive();
-    }, 240_000);
+    if (!this.disableBackgroundTimers) {
+      // 5. Keepalive & periodic reconciliation (every 4 minutes < 10m Capital.com timeout)
+      this.keepaliveTimer = setInterval(() => {
+        void this.performKeepalive();
+      }, 240_000);
 
-    // 6. Strategy runtime loop (every 5 seconds evaluates live candles)
-    this.strategyTimer = setInterval(() => {
-      void this.evaluateActiveStrategies();
-    }, 5000);
+      // 6. Autonomous engine loop (every 5 seconds evaluates market intelligence, strategies, and trade lifecycle)
+      this.strategyTimer = setInterval(() => {
+        void this.runAutonomousCycle();
+      }, 5000);
 
-    // Run initial strategy calculation immediately
-    void this.evaluateActiveStrategies();
+      // Run initial evaluation immediately
+      void this.runAutonomousCycle();
+    }
   }
 
   async destroy(): Promise<void> {
@@ -713,6 +767,21 @@ export class TradingSession {
     });
   }
 
+  private recomputeReservedExposure(): void {
+    let total = 0;
+    for (const o of this.orderLedger) {
+      if (
+        o.state === 'APPROVED' ||
+        o.state === 'SUBMITTED' ||
+        o.state === 'PENDING_CONFIRMATION' ||
+        o.state === 'UNRESOLVED'
+      ) {
+        total += o.reservedExposure ?? 0;
+      }
+    }
+    this.reservedExposure = total;
+  }
+
   private async executeThroughRiskAndOms(req: {
     source: 'MANUAL' | 'STRATEGY';
     strategyId?: string;
@@ -730,8 +799,6 @@ export class TradingSession {
     idempotencyKey?: string;
   }): Promise<OrderLedgerRecord> {
     const idempotencyKey = req.idempotencyKey ?? crypto.randomUUID();
-    const existing = this.orderLedger.find((o) => o.idempotencyKey === idempotencyKey);
-    if (existing) return existing;
 
     // Ensure instrument metadata is loaded for dealing rules validation
     if (!this.instruments.has(req.epic)) {
@@ -739,21 +806,26 @@ export class TradingSession {
         const inst = await this.rest.getMarketDetails(req.epic);
         this.instruments.set(inst.epic, inst);
       } catch {
-        // Proceed to risk check which will catch missing metadata if needed
+        // Proceed to risk check which will catch missing metadata
       }
     }
 
     let orderRecord!: OrderLedgerRecord;
-    let reservedAmount = 0;
 
-    // Atomic risk reservation under mutex
-    const approved = await this.withRiskLock(async () => {
+    // Atomic idempotency check + Central Risk Engine evaluation + exposure reservation
+    const lockResult = await this.withRiskLock(async () => {
+      const existing = this.orderLedger.find((o) => o.idempotencyKey === idempotencyKey);
+      if (existing) {
+        return { duplicate: existing, approved: false };
+      }
+
       const now = Date.now();
       const internalOrderId = `ORD-${now}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       orderRecord = {
         internalOrderId,
         idempotencyKey,
         source: req.source,
+        action: 'OPEN',
         strategyId: req.strategyId,
         strategyName: req.strategyName,
         epic: req.epic,
@@ -764,6 +836,7 @@ export class TradingSession {
         stopLevel: req.stopLevel,
         profitLevel: req.profitLevel,
         state: 'PENDING_RISK',
+        reservedExposure: 0,
         createdAt: now,
         updatedAt: now,
       };
@@ -775,6 +848,11 @@ export class TradingSession {
       const quote = this.quotes.get(req.epic);
       const account = this.getActiveAccount();
 
+      if (this.info.environment === 'live' && !this.isLiveTradingAllowed()) {
+        reasons.push(
+          'LIVE order routing is prohibited by server safety policy (CAP_ALLOW_LIVE_TRADING is not enabled)',
+        );
+      }
       if (this.riskPolicy.killSwitchActive) {
         reasons.push('Global Kill Switch is ACTIVE');
       }
@@ -784,6 +862,12 @@ export class TradingSession {
       if (this.riskPolicy.haltOnReconciliationMismatch && this.reconciliation && !this.reconciliation.inSync) {
         reasons.push('Reconciliation mismatch active');
       }
+      if (!inst) {
+        reasons.push(`Instrument metadata unavailable for ${req.epic}`);
+      } else if (inst.marketStatus && inst.marketStatus.toUpperCase() !== 'TRADEABLE') {
+        reasons.push(`Instrument ${req.epic} market status is ${inst.marketStatus} (not TRADEABLE)`);
+      }
+
       if (!Number.isFinite(req.size) || req.size <= 0) {
         reasons.push('Order size must be positive');
       }
@@ -796,16 +880,65 @@ export class TradingSession {
       if (inst?.maxDealSize !== undefined && req.size > inst.maxDealSize) {
         reasons.push(`Order size ${req.size} exceeds Capital.com maximum (${inst.maxDealSize})`);
       }
+
+      if (req.orderKind !== 'MARKET') {
+        if (req.requestedLevel === undefined || !Number.isFinite(req.requestedLevel) || req.requestedLevel <= 0) {
+          reasons.push(`Working order (${req.orderKind}) requires a positive finite trigger level`);
+        }
+      }
+
+      if (req.stopLevel !== undefined && (!Number.isFinite(req.stopLevel) || req.stopLevel <= 0)) {
+        reasons.push('Stop-loss level must be a positive finite number');
+      }
+      if (req.profitLevel !== undefined && (!Number.isFinite(req.profitLevel) || req.profitLevel <= 0)) {
+        reasons.push('Take-profit level must be a positive finite number');
+      }
+
       if (inst && !inst.stopLimitEligible && (req.stopLevel !== undefined || req.profitLevel !== undefined)) {
         reasons.push('Stop-loss / take-profit not supported on this Capital.com instrument type');
       }
+
       if (this.positions.length >= this.riskPolicy.maxOpenPositions && req.orderKind === 'MARKET') {
         reasons.push(`Open positions (${this.positions.length}) at max limit (${this.riskPolicy.maxOpenPositions})`);
       }
-      if (!quote && (!inst || inst.bid === undefined)) {
+
+      if (!this.info.wsConnected) {
+        reasons.push('Capital.com WebSocket market data stream is disconnected');
+      }
+      if (
+        !quote ||
+        !Number.isFinite(quote.bid) ||
+        !Number.isFinite(quote.offer) ||
+        quote.bid <= 0 ||
+        quote.offer <= 0
+      ) {
         reasons.push(`No live market quote available for ${req.epic}`);
-      } else if (quote && now - quote.receivedAt > this.riskPolicy.maxFeedStalenessMs && !this.info.wsConnected) {
-        reasons.push(`Market quote for ${req.epic} is stale (${Math.round((now - quote.receivedAt) / 1000)}s old)`);
+      } else if (now - quote.receivedAt > this.riskPolicy.maxFeedStalenessMs) {
+        reasons.push(
+          `Market quote for ${req.epic} is stale (${Math.round((now - quote.receivedAt) / 1000)}s old > ${Math.round(this.riskPolicy.maxFeedStalenessMs / 1000)}s limit)`,
+        );
+      }
+
+      const refPrice =
+        req.requestedLevel ??
+        (req.direction === 'BUY' ? quote?.offer ?? inst?.offer : quote?.bid ?? inst?.bid);
+      if (refPrice !== undefined && Number.isFinite(refPrice)) {
+        if (req.stopLevel !== undefined && Number.isFinite(req.stopLevel)) {
+          if (req.direction === 'BUY' && req.stopLevel >= refPrice) {
+            reasons.push(`BUY stop-loss (${req.stopLevel}) must be below entry price (${refPrice})`);
+          }
+          if (req.direction === 'SELL' && req.stopLevel <= refPrice) {
+            reasons.push(`SELL stop-loss (${req.stopLevel}) must be above entry price (${refPrice})`);
+          }
+        }
+        if (req.profitLevel !== undefined && Number.isFinite(req.profitLevel)) {
+          if (req.direction === 'BUY' && req.profitLevel <= refPrice) {
+            reasons.push(`BUY take-profit (${req.profitLevel}) must be above entry price (${refPrice})`);
+          }
+          if (req.direction === 'SELL' && req.profitLevel >= refPrice) {
+            reasons.push(`SELL take-profit (${req.profitLevel}) must be below entry price (${refPrice})`);
+          }
+        }
       }
 
       if (account && account.balance.profitLoss < -Math.abs(this.riskPolicy.maxDailyLoss)) {
@@ -858,19 +991,23 @@ export class TradingSession {
         orderRecord.state = 'REJECTED';
         orderRecord.reason = reasons.join('; ');
         orderRecord.updatedAt = Date.now();
-        return false;
+        return { duplicate: null, approved: false };
       }
 
-      reservedAmount = estimatedExposure;
-      this.reservedExposure += reservedAmount;
+      orderRecord.reservedExposure = estimatedExposure;
       orderRecord.state = 'APPROVED';
       orderRecord.updatedAt = Date.now();
-      return true;
+      this.recomputeReservedExposure();
+      return { duplicate: null, approved: true };
     });
+
+    if (lockResult.duplicate) {
+      return lockResult.duplicate;
+    }
 
     this.broadcast({ type: 'risk', payload: { riskPolicy: this.riskPolicy, riskAudits: this.riskAudits } });
 
-    if (!approved) {
+    if (!lockResult.approved) {
       this.broadcast({
         type: 'orders',
         payload: {
@@ -923,28 +1060,31 @@ export class TradingSession {
 
       if (confirm.dealStatus === 'ACCEPTED') {
         orderRecord.state = 'CONFIRMED';
+        orderRecord.reservedExposure = 0;
         orderRecord.reason = 'Deal confirmed by Capital.com';
       } else {
         orderRecord.state = 'BROKER_REJECTED';
+        orderRecord.reservedExposure = 0;
         orderRecord.reason = confirm.reason ?? `Broker deal status: ${confirm.dealStatus}`;
       }
       orderRecord.updatedAt = Date.now();
     } catch (err) {
-      if (err instanceof CapitalApiError) {
-        if (err.status === 504) {
-          orderRecord.state = 'UNRESOLVED';
-          orderRecord.reason = err.message;
-        } else {
-          orderRecord.state = 'BROKER_REJECTED';
-          orderRecord.reason = err.message;
-        }
+      if (err instanceof CapitalApiError && err.status >= 400 && err.status < 500 && err.status !== 408) {
+        // Definitive 4xx broker rejection (not timeout / 5xx)
+        orderRecord.state = 'BROKER_REJECTED';
+        orderRecord.reservedExposure = 0;
+        orderRecord.reason = err.message;
       } else {
+        // Timeout, 5xx, or lost confirmation -> DO NOT blindly retry & retain risk reservation
         orderRecord.state = 'UNRESOLVED';
-        orderRecord.reason = err instanceof Error ? err.message : 'Unknown execution error';
+        orderRecord.reason =
+          err instanceof Error
+            ? `Submission outcome uncertain (${err.message}); awaiting reconciliation`
+            : 'Submission outcome uncertain; awaiting reconciliation';
       }
       orderRecord.updatedAt = Date.now();
     } finally {
-      this.reservedExposure = Math.max(0, this.reservedExposure - reservedAmount);
+      this.recomputeReservedExposure();
       await this.syncAccountPortfolio().catch(() => undefined);
       await this.runReconciliation().catch(() => undefined);
     }
@@ -952,38 +1092,171 @@ export class TradingSession {
     return orderRecord;
   }
 
+  private assertLiveMutationAllowed(): void {
+    if (this.info.environment === 'live' && !this.isLiveTradingAllowed()) {
+      throw new CapitalApiError(
+        'LIVE account mutations are disabled by server safety policy (CAP_ALLOW_LIVE_TRADING is not enabled)',
+        403,
+        'LIVE_TRADING_PROHIBITED',
+      );
+    }
+  }
+
+  private recordMaintenanceOrder(params: {
+    action: 'CLOSE' | 'MODIFY' | 'CANCEL';
+    source?: 'MANUAL' | 'STRATEGY' | 'LIFECYCLE';
+    epic: string;
+    orderKind: 'MARKET' | 'LIMIT' | 'STOP';
+    direction: OrderDirection;
+    size: number;
+    dealId: string;
+    reason?: string;
+  }): OrderLedgerRecord {
+    const now = Date.now();
+    const record: OrderLedgerRecord = {
+      internalOrderId: `ORD-${now}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+      idempotencyKey: crypto.randomUUID(),
+      source: params.source ?? 'MANUAL',
+      action: params.action,
+      epic: params.epic,
+      orderKind: params.orderKind,
+      direction: params.direction,
+      size: params.size,
+      dealId: params.dealId,
+      state: 'SUBMITTED',
+      reason: params.reason,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.orderLedger.unshift(record);
+    if (this.orderLedger.length > 200) this.orderLedger.pop();
+    return record;
+  }
+
   async modifyPosition(
     dealId: string,
     updates: { stopLevel?: number | null; profitLevel?: number | null; guaranteedStop?: boolean; trailingStop?: boolean },
   ): Promise<{ dealReference: string; status: string }> {
-    const res = await this.rest.modifyPosition(dealId, updates);
-    const confirm = await this.rest.confirmDeal(res.dealReference);
-    await this.syncAccountPortfolio();
-    return { dealReference: res.dealReference, status: confirm.dealStatus };
+    this.assertLiveMutationAllowed();
+    const pos = this.positions.find((p) => p.dealId === dealId);
+    const ledger = this.recordMaintenanceOrder({
+      action: 'MODIFY',
+      epic: pos?.epic ?? dealId,
+      orderKind: 'MARKET',
+      direction: pos?.direction ?? 'BUY',
+      size: pos?.size ?? 0,
+      dealId,
+    });
+    try {
+      const res = await this.rest.modifyPosition(dealId, updates);
+      ledger.dealReference = res.dealReference;
+      ledger.state = 'PENDING_CONFIRMATION';
+      const confirm = await this.rest.confirmDeal(res.dealReference);
+      ledger.state = confirm.dealStatus === 'ACCEPTED' ? 'CONFIRMED' : 'BROKER_REJECTED';
+      ledger.reason = confirm.dealStatus === 'ACCEPTED' ? 'Position SL/TP updated on Capital.com' : confirm.reason ?? confirm.dealStatus;
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation();
+      return { dealReference: res.dealReference, status: confirm.dealStatus };
+    } catch (err) {
+      ledger.state = err instanceof CapitalApiError && err.status < 500 ? 'BROKER_REJECTED' : 'UNRESOLVED';
+      ledger.reason = err instanceof Error ? err.message : 'Modify failed';
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation().catch(() => undefined);
+      throw err;
+    }
   }
 
   async closePosition(dealId: string): Promise<{ dealReference: string; status: string }> {
-    const res = await this.rest.closePosition(dealId);
-    const confirm = await this.rest.confirmDeal(res.dealReference);
-    await this.syncAccountPortfolio();
-    return { dealReference: res.dealReference, status: confirm.dealStatus };
+    this.assertLiveMutationAllowed();
+    const pos = this.positions.find((p) => p.dealId === dealId);
+    const ledger = this.recordMaintenanceOrder({
+      action: 'CLOSE',
+      epic: pos?.epic ?? dealId,
+      orderKind: 'MARKET',
+      direction: pos?.direction === 'BUY' ? 'SELL' : 'BUY',
+      size: pos?.size ?? 0,
+      dealId,
+    });
+    try {
+      const res = await this.rest.closePosition(dealId);
+      ledger.dealReference = res.dealReference;
+      ledger.state = 'PENDING_CONFIRMATION';
+      const confirm = await this.rest.confirmDeal(res.dealReference);
+      ledger.state = confirm.dealStatus === 'ACCEPTED' ? 'CONFIRMED' : 'BROKER_REJECTED';
+      ledger.reason = confirm.dealStatus === 'ACCEPTED' ? 'Position closed on Capital.com' : confirm.reason ?? confirm.dealStatus;
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation();
+      return { dealReference: res.dealReference, status: confirm.dealStatus };
+    } catch (err) {
+      ledger.state = err instanceof CapitalApiError && err.status < 500 ? 'BROKER_REJECTED' : 'UNRESOLVED';
+      ledger.reason = err instanceof Error ? err.message : 'Position close failed';
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation().catch(() => undefined);
+      throw err;
+    }
   }
 
   async modifyWorkingOrder(
     dealId: string,
     updates: { level?: number; stopLevel?: number | null; profitLevel?: number | null },
   ): Promise<{ dealReference: string; status: string }> {
-    const res = await this.rest.modifyWorkingOrder(dealId, updates);
-    const confirm = await this.rest.confirmDeal(res.dealReference);
-    await this.syncAccountPortfolio();
-    return { dealReference: res.dealReference, status: confirm.dealStatus };
+    this.assertLiveMutationAllowed();
+    const wo = this.workingOrders.find((w) => w.dealId === dealId);
+    const ledger = this.recordMaintenanceOrder({
+      action: 'MODIFY',
+      epic: wo?.epic ?? dealId,
+      orderKind: wo?.type ?? 'LIMIT',
+      direction: wo?.direction ?? 'BUY',
+      size: wo?.orderSize ?? 0,
+      dealId,
+    });
+    try {
+      const res = await this.rest.modifyWorkingOrder(dealId, updates);
+      ledger.dealReference = res.dealReference;
+      ledger.state = 'PENDING_CONFIRMATION';
+      const confirm = await this.rest.confirmDeal(res.dealReference);
+      ledger.state = confirm.dealStatus === 'ACCEPTED' ? 'CONFIRMED' : 'BROKER_REJECTED';
+      ledger.reason = confirm.dealStatus === 'ACCEPTED' ? 'Working order modified on Capital.com' : confirm.reason ?? confirm.dealStatus;
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation();
+      return { dealReference: res.dealReference, status: confirm.dealStatus };
+    } catch (err) {
+      ledger.state = err instanceof CapitalApiError && err.status < 500 ? 'BROKER_REJECTED' : 'UNRESOLVED';
+      ledger.reason = err instanceof Error ? err.message : 'Working order modification failed';
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation().catch(() => undefined);
+      throw err;
+    }
   }
 
   async cancelWorkingOrder(dealId: string): Promise<{ dealReference: string; status: string }> {
-    const res = await this.rest.cancelWorkingOrder(dealId);
-    const confirm = await this.rest.confirmDeal(res.dealReference);
-    await this.syncAccountPortfolio();
-    return { dealReference: res.dealReference, status: confirm.dealStatus };
+    this.assertLiveMutationAllowed();
+    const wo = this.workingOrders.find((w) => w.dealId === dealId);
+    const ledger = this.recordMaintenanceOrder({
+      action: 'CANCEL',
+      epic: wo?.epic ?? dealId,
+      orderKind: wo?.type ?? 'LIMIT',
+      direction: wo?.direction ?? 'BUY',
+      size: wo?.orderSize ?? 0,
+      dealId,
+    });
+    try {
+      const res = await this.rest.cancelWorkingOrder(dealId);
+      ledger.dealReference = res.dealReference;
+      ledger.state = 'PENDING_CONFIRMATION';
+      const confirm = await this.rest.confirmDeal(res.dealReference);
+      ledger.state = confirm.dealStatus === 'ACCEPTED' ? 'CONFIRMED' : 'BROKER_REJECTED';
+      ledger.reason = confirm.dealStatus === 'ACCEPTED' ? 'Working order cancelled on Capital.com' : confirm.reason ?? confirm.dealStatus;
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation();
+      return { dealReference: res.dealReference, status: confirm.dealStatus };
+    } catch (err) {
+      ledger.state = err instanceof CapitalApiError && err.status < 500 ? 'BROKER_REJECTED' : 'UNRESOLVED';
+      ledger.reason = err instanceof Error ? err.message : 'Working order cancellation failed';
+      ledger.updatedAt = Date.now();
+      await this.runReconciliation().catch(() => undefined);
+      throw err;
+    }
   }
 
   // =========================================================================
@@ -1009,6 +1282,10 @@ export class TradingSession {
       maxCapitalExposure: input.maxCapitalExposure,
       enabled: true,
       armed: false, // Always starts disarmed
+      version: 1,
+      orchestratorStatus: 'ELIGIBLE',
+      orchestratorReason: 'Initialized and evaluating live candles',
+      lastBacktest: null,
       parameters: { ...DEFAULT_STRATEGY_PARAMS, ...(input.parameters ?? {}) },
       lastIndicator: null,
       lastSignal: null,
@@ -1043,6 +1320,7 @@ export class TradingSession {
     if (updates.parameters) {
       strat.parameters = { ...strat.parameters, ...updates.parameters };
     }
+    strat.version = (strat.version ?? 1) + 1;
 
     this.recomputeStreamSubscriptions();
     void this.evaluateSingleStrategy(strat);
@@ -1053,6 +1331,12 @@ export class TradingSession {
   setStrategyArmed(id: string, armed: boolean): StrategyConfig {
     const strat = this.strategies.find((s) => s.id === id);
     if (!strat) throw new CapitalApiError('Strategy not found', 404);
+    if (armed && this.info.environment === 'live' && !this.isLiveTradingAllowed()) {
+      throw new CapitalApiError(
+        'Cannot arm strategy in LIVE environment while CAP_ALLOW_LIVE_TRADING is disabled',
+        403,
+      );
+    }
     if (armed && this.riskPolicy.killSwitchActive) {
       throw new CapitalApiError('Cannot arm strategy while Global Kill Switch is active', 400);
     }
@@ -1069,6 +1353,93 @@ export class TradingSession {
     this.strategies = this.strategies.filter((s) => s.id !== id);
     this.recomputeStreamSubscriptions();
     this.broadcast({ type: 'strategies', payload: { strategies: this.strategies, signals: this.signals } });
+  }
+
+  async backtestStrategy(id: string): Promise<BacktestSummary> {
+    const strat = this.strategies.find((s) => s.id === id);
+    if (!strat) throw new CapitalApiError('Strategy not found', 404);
+    const candles = await this.loadHistoricalCandles(strat.epic, strat.resolution, 350);
+    const summary = runStrategyBacktest(strat, candles);
+    strat.lastBacktest = summary;
+    this.broadcast({ type: 'strategies', payload: { strategies: this.strategies, signals: this.signals } });
+    return summary;
+  }
+
+  async computeIntelligenceForEpic(
+    epic: string,
+    resolution: ChartResolution = this.activeChartResolution,
+  ): Promise<MarketIntelligenceReport | null> {
+    const key = `${epic}::${resolution}`;
+    let series = this.candles.get(key);
+    if (!series || series.length < 40) {
+      series = await this.loadHistoricalCandles(epic, resolution, 250).catch(() => [] as OhlcCandle[]);
+    }
+    if (!series || series.length < 30) return null;
+
+    const multiTf: Array<{ resolution: ChartResolution; candles: OhlcCandle[] }> = [];
+    const htfRes: ChartResolution = resolution === 'HOUR' || resolution === 'HOUR_4' || resolution === 'DAY' ? 'HOUR_4' : 'HOUR';
+    const htfKey = `${epic}::${htfRes}`;
+    let htfSeries = this.candles.get(htfKey);
+    if (!htfSeries || htfSeries.length < 30) {
+      htfSeries = await this.loadHistoricalCandles(epic, htfRes, 120).catch(() => [] as OhlcCandle[]);
+    }
+    multiTf.push({ resolution, candles: series });
+    if (htfSeries && htfSeries.length >= 30 && htfRes !== resolution) {
+      multiTf.push({ resolution: htfRes, candles: htfSeries });
+    }
+
+    const sentimentList = await this.rest.getClientSentiment([epic]).catch(() => [] as ClientSentiment[]);
+    const report = buildMarketIntelligenceReport({
+      epic,
+      resolution,
+      candles: series,
+      candlesByResolution: multiTf,
+      quote: this.quotes.get(epic),
+      instrument: this.instruments.get(epic),
+      sentiment: sentimentList[0] ?? null,
+    });
+    if (report) {
+      this.marketIntelligence.set(epic, report);
+      const activeEpics = Array.from(
+        new Set([
+          ...(this.activeChartEpic ? [this.activeChartEpic] : []),
+          ...this.strategies.map((s) => s.epic),
+          ...this.positions.map((p) => p.epic),
+        ]),
+      );
+      this.correlations = computeCrossAssetCorrelations(this.candles, activeEpics, resolution);
+      this.broadcast({
+        type: 'intelligence',
+        payload: {
+          marketIntelligence: Object.fromEntries(this.marketIntelligence.entries()),
+          correlations: this.correlations,
+        },
+      });
+    }
+    return report;
+  }
+
+  private async runAutonomousCycle(): Promise<void> {
+    if (this.destroyed) return;
+    try {
+      const priorityEpics = Array.from(
+        new Set([
+          ...(this.activeChartEpic ? [this.activeChartEpic] : []),
+          ...this.positions.map((p) => p.epic),
+          ...this.strategies.filter((s) => s.enabled).map((s) => s.epic),
+        ]),
+      ).slice(0, 6);
+
+      for (const epic of priorityEpics) {
+        const res = epic === this.activeChartEpic ? this.activeChartResolution : 'MINUTE_15';
+        await this.computeIntelligenceForEpic(epic, res).catch(() => null);
+      }
+
+      await this.evaluateActiveStrategies();
+      await this.evaluateOpenPositionsLifecycle();
+    } catch {
+      // Resilient background loop
+    }
   }
 
   private async evaluateActiveStrategies(): Promise<void> {
@@ -1089,7 +1460,8 @@ export class TradingSession {
       }
       if (!series || series.length === 0) return;
 
-      const evaluation = evaluateStrategy(strat, series);
+      const intel = this.marketIntelligence.get(strat.epic) ?? null;
+      const evaluation = evaluateStrategy(strat, series, intel?.multiTimeframe);
       strat.lastEvaluatedAt = Date.now();
       if (!evaluation) {
         strat.lastIndicator = computeIndicatorSnapshot(series, strat.parameters);
@@ -1097,13 +1469,27 @@ export class TradingSession {
       }
 
       strat.lastIndicator = evaluation.indicators;
+      const orchDecision = evaluateOrchestratorGate({
+        strategy: strat,
+        proposedDirection: evaluation.direction,
+        allStrategies: this.strategies,
+        positions: this.positions,
+        intelligence: intel,
+        correlations: this.correlations,
+        riskPolicy: this.riskPolicy,
+      });
+      strat.orchestratorStatus = orchDecision.status;
+      strat.orchestratorReason = orchDecision.reason;
+
       const signalEvent: StrategySignalEvent = {
         id: `SIG-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
         strategyId: strat.id,
         strategyName: strat.name,
         epic: strat.epic,
         direction: evaluation.direction,
-        reason: evaluation.reason,
+        reason: orchDecision.allowExecution
+          ? evaluation.reason
+          : `${evaluation.reason} [Orchestrator: ${orchDecision.reason}]`,
         price: evaluation.indicators.lastPrice,
         timestamp: Date.now(),
         routedToRisk: false,
@@ -1119,7 +1505,7 @@ export class TradingSession {
 
       if (evaluation.direction !== 'HOLD' && isNewActionableSignal) {
         const orderDirection: OrderDirection = evaluation.direction;
-        if (strat.armed && !this.riskPolicy.killSwitchActive) {
+        if (strat.armed && orchDecision.allowExecution && !this.riskPolicy.killSwitchActive) {
           signalEvent.routedToRisk = true;
           const inst = this.instruments.get(strat.epic);
           const stopDist = evaluation.indicators.lastPrice * (strat.parameters.stopDistancePct / 100);
@@ -1162,6 +1548,259 @@ export class TradingSession {
     }
   }
 
+  private appendLifecycleEvent(evt: Omit<LifecycleEventRecord, 'eventId' | 'timestamp'>): LifecycleEventRecord {
+    const full: LifecycleEventRecord = {
+      eventId: `LCE-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      timestamp: Date.now(),
+      ...evt,
+    };
+    this.lifecycleEvents.unshift(full);
+    if (this.lifecycleEvents.length > 200) this.lifecycleEvents.pop();
+    return full;
+  }
+
+  setPositionLifecycleConfig(
+    dealId: string,
+    updates: { autoManaged?: boolean; trailingMode?: 'ATR_DYNAMIC' | 'STRUCTURE' | 'OFF' },
+  ): PositionLifecycleState {
+    const pos = this.positions.find((p) => p.dealId === dealId);
+    if (!pos) throw new CapitalApiError('Open position not found', 404);
+    const prev = this.lifecycleStates.get(dealId);
+    const next: PositionLifecycleState = {
+      dealId,
+      epic: pos.epic,
+      autoManaged: updates.autoManaged ?? prev?.autoManaged ?? Boolean(this.riskPolicy.autoLifecycleManagement ?? true),
+      stage: prev?.stage ?? 'PROTECT',
+      trailingMode: updates.trailingMode ?? prev?.trailingMode ?? 'ATR_DYNAMIC',
+      healthScore: prev?.healthScore ?? 75,
+      thesisStatus: prev?.thesisStatus ?? 'INTACT',
+      lastEvaluatedAt: Date.now(),
+      lastActionNote: `Lifecycle policy updated (auto=${updates.autoManaged ?? prev?.autoManaged ?? true}, mode=${updates.trailingMode ?? prev?.trailingMode ?? 'ATR_DYNAMIC'})`,
+      initialStopLevel: prev?.initialStopLevel ?? pos.stopLevel,
+      initialProfitLevel: prev?.initialProfitLevel ?? pos.profitLevel,
+    };
+    this.lifecycleStates.set(dealId, next);
+    this.broadcast({
+      type: 'lifecycle',
+      payload: {
+        lifecycleStates: Object.fromEntries(this.lifecycleStates.entries()),
+        lifecycleEvents: this.lifecycleEvents,
+      },
+    });
+    return next;
+  }
+
+  async evaluateOpenPositionsLifecycle(): Promise<LifecycleEventRecord[]> {
+    const activeIds = new Set(this.positions.map((p) => p.dealId));
+    for (const dealId of this.lifecycleStates.keys()) {
+      if (!activeIds.has(dealId)) {
+        this.lifecycleStates.delete(dealId);
+      }
+    }
+
+    const newEvents: LifecycleEventRecord[] = [];
+    const globalAuto = Boolean(this.riskPolicy.autoLifecycleManagement ?? true);
+
+    for (const pos of this.positions) {
+      if (this.lifecycleBusyDeals.has(pos.dealId)) continue;
+      let intel = this.marketIntelligence.get(pos.epic) ?? null;
+      if (!intel) {
+        intel = await this.computeIntelligenceForEpic(pos.epic, 'MINUTE_15').catch(() => null);
+      }
+
+      const plan = evaluatePositionLifecycle({
+        position: pos,
+        prevState: this.lifecycleStates.get(pos.dealId),
+        quote: this.quotes.get(pos.epic),
+        instrument: this.instruments.get(pos.epic),
+        intelligence: intel,
+        globalAutoEnabled: globalAuto,
+      });
+
+      this.lifecycleStates.set(pos.dealId, plan.state);
+
+      if (plan.action === 'TIGHTEN_STOP' && plan.newStopLevel !== undefined) {
+        if (this.info.environment === 'live' && !this.isLiveTradingAllowed()) continue;
+        this.lifecycleBusyDeals.add(pos.dealId);
+        const prevStop = pos.stopLevel;
+        const ledger = this.recordMaintenanceOrder({
+          action: 'MODIFY',
+          source: 'LIFECYCLE',
+          epic: pos.epic,
+          orderKind: 'MARKET',
+          direction: pos.direction,
+          size: pos.size,
+          dealId: pos.dealId,
+          reason: plan.reason,
+        });
+        try {
+          const res = await this.rest.modifyPosition(pos.dealId, {
+            stopLevel: plan.newStopLevel,
+            profitLevel: plan.newProfitLevel ?? null,
+          });
+          ledger.dealReference = res.dealReference;
+          ledger.state = 'PENDING_CONFIRMATION';
+          const confirm = await this.rest.confirmDeal(res.dealReference);
+          ledger.state = confirm.dealStatus === 'ACCEPTED' ? 'CONFIRMED' : 'BROKER_REJECTED';
+          ledger.updatedAt = Date.now();
+          if (confirm.dealStatus === 'ACCEPTED') {
+            newEvents.push(
+              this.appendLifecycleEvent({
+                dealId: pos.dealId,
+                epic: pos.epic,
+                stage: 'TRAIL',
+                action: 'TIGHTEN_STOP',
+                reason: plan.reason,
+                previousStopLevel: prevStop,
+                newStopLevel: plan.newStopLevel,
+                previousProfitLevel: pos.profitLevel,
+                newProfitLevel: plan.newProfitLevel,
+                unrealizedPnl: pos.upl,
+                orderId: ledger.internalOrderId,
+              }),
+            );
+          }
+          await this.runReconciliation().catch(() => undefined);
+        } catch (err) {
+          ledger.state = err instanceof CapitalApiError && err.status < 500 ? 'BROKER_REJECTED' : 'UNRESOLVED';
+          ledger.reason = err instanceof Error ? err.message : 'Lifecycle SL tighten failed';
+          ledger.updatedAt = Date.now();
+          await this.runReconciliation().catch(() => undefined);
+        } finally {
+          this.lifecycleBusyDeals.delete(pos.dealId);
+        }
+      } else if (plan.action === 'CLOSE_INVALIDATED') {
+        if (this.info.environment === 'live' && !this.isLiveTradingAllowed()) continue;
+        this.lifecycleBusyDeals.add(pos.dealId);
+        const ledger = this.recordMaintenanceOrder({
+          action: 'CLOSE',
+          source: 'LIFECYCLE',
+          epic: pos.epic,
+          orderKind: 'MARKET',
+          direction: pos.direction === 'BUY' ? 'SELL' : 'BUY',
+          size: pos.size,
+          dealId: pos.dealId,
+          reason: plan.reason,
+        });
+        try {
+          const res = await this.rest.closePosition(pos.dealId);
+          ledger.dealReference = res.dealReference;
+          ledger.state = 'PENDING_CONFIRMATION';
+          const confirm = await this.rest.confirmDeal(res.dealReference);
+          ledger.state = confirm.dealStatus === 'ACCEPTED' ? 'CONFIRMED' : 'BROKER_REJECTED';
+          ledger.updatedAt = Date.now();
+          if (confirm.dealStatus === 'ACCEPTED') {
+            newEvents.push(
+              this.appendLifecycleEvent({
+                dealId: pos.dealId,
+                epic: pos.epic,
+                stage: 'EXIT',
+                action: 'CLOSE_INVALIDATED',
+                reason: plan.reason,
+                previousStopLevel: pos.stopLevel,
+                previousProfitLevel: pos.profitLevel,
+                unrealizedPnl: pos.upl,
+                orderId: ledger.internalOrderId,
+              }),
+            );
+          }
+          await this.runReconciliation().catch(() => undefined);
+        } catch (err) {
+          ledger.state = err instanceof CapitalApiError && err.status < 500 ? 'BROKER_REJECTED' : 'UNRESOLVED';
+          ledger.reason = err instanceof Error ? err.message : 'Lifecycle exit failed';
+          ledger.updatedAt = Date.now();
+          await this.runReconciliation().catch(() => undefined);
+        } finally {
+          this.lifecycleBusyDeals.delete(pos.dealId);
+        }
+      }
+    }
+
+    this.broadcast({
+      type: 'lifecycle',
+      payload: {
+        lifecycleStates: Object.fromEntries(this.lifecycleStates.entries()),
+        lifecycleEvents: this.lifecycleEvents,
+      },
+    });
+    return newEvents;
+  }
+
+  async runAiAdvisoryAnalysis(): Promise<AiAdvisoryInsight> {
+    if (this.activeChartEpic && !this.marketIntelligence.has(this.activeChartEpic)) {
+      await this.computeIntelligenceForEpic(this.activeChartEpic, this.activeChartResolution).catch(() => null);
+    }
+    const activeAccount = this.getActiveAccount();
+    const insight = await generateAdvisoryIntelligence({
+      environment: this.info.environment,
+      equity: activeAccount?.balance.balance ?? 0,
+      currency: activeAccount?.currency ?? this.info.currencyIsoCode ?? 'USD',
+      intelligenceReports: Array.from(this.marketIntelligence.values()),
+      strategies: this.strategies,
+      positions: this.positions,
+      lifecycleStates: Object.fromEntries(this.lifecycleStates.entries()),
+      riskPolicy: this.riskPolicy,
+    });
+    this.aiAdvisory = insight;
+    this.broadcast({ type: 'ai_advisory', payload: insight });
+    return insight;
+  }
+
+  hydrateWorkspace(input: {
+    strategies?: StrategyConfig[];
+    riskPolicy?: Partial<RiskPolicy>;
+    orderLedger?: OrderLedgerRecord[];
+    lifecycleEvents?: LifecycleEventRecord[];
+    riskAudits?: RiskDecisionAudit[];
+  }): WorkspaceSnapshot {
+    if (input.riskPolicy) {
+      this.riskPolicy = { ...this.riskPolicy, ...input.riskPolicy };
+    }
+    if (Array.isArray(input.strategies) && input.strategies.length > 0) {
+      const liveBlocked = this.info.environment === 'live' && !this.isLiveTradingAllowed();
+      this.strategies = input.strategies.map((s) => ({
+        ...s,
+        armed: liveBlocked || this.riskPolicy.killSwitchActive ? false : Boolean(s.armed),
+        lastIndicator: s.lastIndicator ?? null,
+        lastSignal: s.lastSignal ?? null,
+      }));
+      this.recomputeStreamSubscriptions();
+    }
+    if (Array.isArray(input.orderLedger) && input.orderLedger.length > 0) {
+      const byId = new Map<string, OrderLedgerRecord>();
+      for (const o of [...this.orderLedger, ...input.orderLedger]) {
+        if (!byId.has(o.internalOrderId)) {
+          byId.set(o.internalOrderId, o);
+        }
+      }
+      this.orderLedger = Array.from(byId.values())
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 200);
+      this.recomputeReservedExposure();
+    }
+    if (Array.isArray(input.riskAudits) && input.riskAudits.length > 0) {
+      const byId = new Map<string, RiskDecisionAudit>();
+      for (const r of [...this.riskAudits, ...input.riskAudits]) {
+        if (!byId.has(r.id)) byId.set(r.id, r);
+      }
+      this.riskAudits = Array.from(byId.values())
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .slice(0, 200);
+    }
+    if (Array.isArray(input.lifecycleEvents) && input.lifecycleEvents.length > 0) {
+      const byId = new Map<string, LifecycleEventRecord>();
+      for (const e of [...this.lifecycleEvents, ...input.lifecycleEvents]) {
+        if (!byId.has(e.eventId)) byId.set(e.eventId, e);
+      }
+      this.lifecycleEvents = Array.from(byId.values())
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .slice(0, 200);
+    }
+    const snap = this.getSnapshot();
+    this.broadcast({ type: 'snapshot', payload: snap });
+    return snap;
+  }
+
   // =========================================================================
   // RISK POLICY, KILL SWITCH & RECONCILIATION
   // =========================================================================
@@ -1193,16 +1832,47 @@ export class TradingSession {
   }
 
   async runReconciliation(): Promise<ReconciliationReport> {
+    // Attempt authoritative recovery for unresolved orders that possess a dealReference
+    for (const order of this.orderLedger) {
+      if ((order.state === 'UNRESOLVED' || order.state === 'PENDING_CONFIRMATION') && order.dealReference) {
+        try {
+          const confirm = await this.rest.confirmDeal(order.dealReference, 1);
+          order.dealId = confirm.dealId || confirm.affectedDeals?.[0]?.dealId || order.dealId;
+          if (confirm.dealStatus === 'ACCEPTED') {
+            order.state = 'CONFIRMED';
+            order.reservedExposure = 0;
+            order.reason = 'Resolved via Capital.com confirmation reconciliation';
+          } else if (confirm.dealStatus === 'REJECTED') {
+            order.state = 'BROKER_REJECTED';
+            order.reservedExposure = 0;
+            order.reason = confirm.reason ?? 'Broker rejected during reconciliation';
+          }
+          order.updatedAt = Date.now();
+        } catch {
+          // Remains UNRESOLVED until Capital.com returns an authoritative confirmation
+        }
+      }
+    }
+
+    this.recomputeReservedExposure();
     await this.syncAccountPortfolio();
+
     const discrepancies: string[] = [];
-    const unresolvedOrders = this.orderLedger.filter((o) => o.state === 'UNRESOLVED' || o.state === 'PENDING_CONFIRMATION');
+    const unresolvedOrders = this.orderLedger.filter(
+      (o) => o.state === 'UNRESOLVED' || o.state === 'PENDING_CONFIRMATION',
+    );
     if (unresolvedOrders.length > 0) {
-      discrepancies.push(`${unresolvedOrders.length} order(s) awaiting Capital.com deal confirmation`);
+      discrepancies.push(
+        `${unresolvedOrders.length} order(s) remain UNRESOLVED awaiting Capital.com confirmation`,
+      );
     }
 
     const activeAccount = this.getActiveAccount();
     if (!activeAccount) {
       discrepancies.push('Active Capital.com account record unavailable');
+    }
+    if (!this.lastRestOk) {
+      discrepancies.push('Capital.com REST portfolio sync failed');
     }
 
     const report: ReconciliationReport = {
@@ -1241,6 +1911,7 @@ export class TradingSession {
 
     return {
       environment: this.info.environment,
+      liveExecutionAllowed: this.info.environment === 'demo' || this.isLiveTradingAllowed(),
       restConnected: this.lastRestOk,
       wsConnected: this.info.wsConnected,
       subscribedCount: this.subscribedEpics.length,
@@ -1267,6 +1938,11 @@ export class TradingSession {
       riskAudits: this.riskAudits,
       reconciliation: this.reconciliation,
       health: this.getHealth(),
+      marketIntelligence: Object.fromEntries(this.marketIntelligence.entries()),
+      correlations: this.correlations,
+      lifecycleStates: Object.fromEntries(this.lifecycleStates.entries()),
+      lifecycleEvents: this.lifecycleEvents,
+      aiAdvisory: this.aiAdvisory,
     };
   }
 }

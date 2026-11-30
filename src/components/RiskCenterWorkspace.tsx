@@ -197,18 +197,49 @@ export const RiskCenterWorkspace: React.FC<RiskCenterWorkspaceProps> = ({
                 className="w-full rounded border border-slate-400/20 bg-[#0B1120] px-3 py-2 font-mono text-xs text-slate-100"
               />
             </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">
+                Max Correlated Positions (r &ge; 0.80)
+              </label>
+              <input
+                type="number"
+                min="1"
+                value={policy.maxCorrelationExposure ?? 2}
+                onChange={(e) =>
+                  setPolicy({
+                    ...policy,
+                    maxCorrelationExposure: Number(e.target.value),
+                  })
+                }
+                className="w-full rounded border border-slate-400/20 bg-[#0B1120] px-3 py-2 font-mono text-xs text-slate-100"
+              />
+            </div>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={policy.haltOnReconciliationMismatch}
-              onChange={(e) =>
-                setPolicy({ ...policy, haltOnReconciliationMismatch: e.target.checked })
-              }
-            />
-            Halt new orders automatically if reconciliation reports unresolved Capital.com deals
-          </label>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={policy.haltOnReconciliationMismatch}
+                onChange={(e) =>
+                  setPolicy({ ...policy, haltOnReconciliationMismatch: e.target.checked })
+                }
+              />
+              Halt new orders automatically if reconciliation reports unresolved Capital.com deals
+            </label>
+
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={policy.autoLifecycleManagement ?? true}
+                onChange={(e) =>
+                  setPolicy({ ...policy, autoLifecycleManagement: e.target.checked })
+                }
+              />
+              Enable autonomous Intelligent Trade Lifecycle management (ATR trailing stops &amp; thesis exits)
+            </label>
+          </div>
 
           <div className="flex justify-end">
             <button

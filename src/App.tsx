@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import type {
   ChartResolution,
   ClientSentiment,
@@ -9,13 +10,28 @@ import type {
 import {
   fetchWorkspaceSnapshot,
   getSessionToken,
+  hydrateWorkspaceState,
   openWorkspaceSocket,
   selectChartInstrument,
   setSessionToken,
   switchBrokerAccount,
   toggleKillSwitch,
 } from './lib/api';
+import { auth, googleProvider } from './lib/firebase';
+import {
+  deleteStrategyFromFirestore,
+  ensureUserWorkspaceDocs,
+  loadHydrationPayload,
+  syncLifecycleEventToFirestore,
+  syncOrderLedgerToFirestore,
+  syncReconciliationToFirestore,
+  syncRegimeSnapshotToFirestore,
+  syncRiskAuditToFirestore,
+  syncRiskPolicyToFirestore,
+  syncStrategyToFirestore,
+} from './lib/firestoreStore';
 import { BrokerConnectView } from './components/BrokerConnectView';
+import { MarketIntelligenceWorkspace } from './components/MarketIntelligenceWorkspace';
 import { MarketsWorkspace } from './components/MarketsWorkspace';
 import { OrdersPositionsWorkspace } from './components/OrdersPositionsWorkspace';
 import { RiskCenterWorkspace } from './components/RiskCenterWorkspace';
@@ -27,6 +43,7 @@ import { TopBar } from './components/TopBar';
 export default function App() {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('connect');
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
 
   const [activeEpic, setActiveEpic] = useState<string | null>(null);
   const [activeResolution, setActiveResolution] = useState<ChartResolution>('MINUTE_15');
@@ -39,6 +56,51 @@ export default function App() {
     resolution: 'MINUTE_15',
   });
   activeChartRef.current = { epic: activeEpic, resolution: activeResolution };
+
+  // Refs to avoid redundant Firestore writes on periodic broadcasts
+  const hydratedKeyRef = useRef<string | null>(null);
+  const syncedStrategiesRef = useRef<Map<string, string>>(new Map());
+  const syncedRiskPolicyRef = useRef<string>('');
+  const syncedOrdersRef = useRef<Map<string, string>>(new Map());
+  const syncedAuditsRef = useRef<Set<string>>(new Set());
+  const syncedLifecycleRef = useRef<Set<string>>(new Set());
+  const syncedRegimesRef = useRef<Map<string, { sig: string; at: number }>>(new Map());
+  const syncedReconRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        hydratedKeyRef.current = null;
+        syncedStrategiesRef.current.clear();
+        syncedRiskPolicyRef.current = '';
+        syncedOrdersRef.current.clear();
+        syncedAuditsRef.current.clear();
+        syncedLifecycleRef.current.clear();
+        syncedRegimesRef.current.clear();
+        syncedReconRef.current = { sig: '', at: 0 };
+      } else if (user.emailVerified) {
+        void ensureUserWorkspaceDocs(user, 'demo').catch(() => undefined);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const handleSignInGoogle = useCallback(async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch {
+      // User closed popup or auth cancelled
+    }
+  }, []);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore sign-out error
+    }
+  }, []);
 
   const loadChartData = useCallback(async (epic: string, resolution: ChartResolution) => {
     setChartLoading(true);
@@ -76,6 +138,121 @@ export default function App() {
       // ignore transient error
     }
   }, []);
+
+  // Hydrate server session from Firestore once both Firebase verified user & Capital.com session exist
+  useEffect(() => {
+    if (!firebaseUser?.emailVerified || !snapshot?.session.connected || !getSessionToken()) return;
+    const key = `${firebaseUser.uid}:${snapshot.session.currentAccountId}:${snapshot.session.environment}`;
+    if (hydratedKeyRef.current === key) return;
+    hydratedKeyRef.current = key;
+
+    void (async () => {
+      try {
+        await ensureUserWorkspaceDocs(firebaseUser, snapshot.session.environment);
+        const payload = await loadHydrationPayload(firebaseUser.uid);
+        if (
+          payload.strategies.length > 0 ||
+          payload.riskPolicy ||
+          payload.orderLedger.length > 0 ||
+          payload.riskAudits.length > 0 ||
+          payload.lifecycleEvents.length > 0
+        ) {
+          const updated = await hydrateWorkspaceState(payload);
+          setSnapshot(updated);
+        }
+      } catch {
+        // Non-blocking cloud sync hydration
+      }
+    })();
+  }, [
+    firebaseUser,
+    snapshot?.session.connected,
+    snapshot?.session.currentAccountId,
+    snapshot?.session.environment,
+  ]);
+
+  // Background delta sync of state & audit records to Firestore when verified Google user is signed in
+  useEffect(() => {
+    if (!firebaseUser?.emailVerified || !snapshot?.session.connected) return;
+    const uid = firebaseUser.uid;
+    const env = snapshot.session.environment;
+
+    void (async () => {
+      try {
+        await ensureUserWorkspaceDocs(firebaseUser, env);
+
+        for (const strat of snapshot.strategies) {
+          const sig = JSON.stringify({
+            name: strat.name,
+            epic: strat.epic,
+            resolution: strat.resolution,
+            orderSize: strat.orderSize,
+            maxCapitalExposure: strat.maxCapitalExposure,
+            enabled: strat.enabled,
+            armed: strat.armed,
+            version: strat.version ?? 1,
+            orchestratorStatus: strat.orchestratorStatus,
+            lastBacktest: strat.lastBacktest ?? null,
+            parameters: strat.parameters,
+          });
+          if (syncedStrategiesRef.current.get(strat.id) !== sig) {
+            syncedStrategiesRef.current.set(strat.id, sig);
+            await syncStrategyToFirestore(uid, strat);
+          }
+        }
+
+        const policySig = JSON.stringify(snapshot.riskPolicy);
+        if (syncedRiskPolicyRef.current !== policySig) {
+          syncedRiskPolicyRef.current = policySig;
+          await syncRiskPolicyToFirestore(uid, snapshot.riskPolicy);
+        }
+
+        for (const order of snapshot.orderLedger.slice(0, 30)) {
+          const sig = `${order.state}:${order.updatedAt}:${order.dealId ?? ''}`;
+          if (syncedOrdersRef.current.get(order.internalOrderId) !== sig) {
+            syncedOrdersRef.current.set(order.internalOrderId, sig);
+            await syncOrderLedgerToFirestore(uid, order);
+          }
+        }
+
+        for (const audit of snapshot.riskAudits.slice(0, 25)) {
+          if (!syncedAuditsRef.current.has(audit.id)) {
+            syncedAuditsRef.current.add(audit.id);
+            await syncRiskAuditToFirestore(uid, audit);
+          }
+        }
+
+        for (const evt of (snapshot.lifecycleEvents ?? []).slice(0, 25)) {
+          if (!syncedLifecycleRef.current.has(evt.eventId)) {
+            syncedLifecycleRef.current.add(evt.eventId);
+            await syncLifecycleEventToFirestore(uid, evt);
+          }
+        }
+
+        const now = Date.now();
+        for (const report of Object.values(snapshot.marketIntelligence ?? {})) {
+          const sig = `${report.regime}:${report.trendDirection}:${report.volatilityState}`;
+          const prev = syncedRegimesRef.current.get(report.epic);
+          if (!prev || prev.sig !== sig || now - prev.at > 5 * 60_000) {
+            syncedRegimesRef.current.set(report.epic, { sig, at: now });
+            await syncRegimeSnapshotToFirestore(uid, report);
+          }
+        }
+
+        if (snapshot.reconciliation) {
+          const r = snapshot.reconciliation;
+          const sig = `${r.inSync}:${r.brokerPositionCount}:${r.brokerWorkingOrderCount}:${r.unresolvedOrdersCount}:${r.discrepancies.join('|')}`;
+          const prev = syncedReconRef.current;
+          if (!r.inSync || prev.sig !== sig || now - prev.at > 120_000) {
+            syncedReconRef.current = { sig, at: now };
+            await syncReconciliationToFirestore(uid, r);
+          }
+        }
+      } catch {
+        // Error handler in firestoreStore already formats diagnostics cleanly
+      }
+    })();
+  }, [firebaseUser, snapshot]);
 
   // Connect local WebSocket fan-out whenever authenticated
   useEffect(() => {
@@ -159,6 +336,38 @@ export default function App() {
                 : prev,
             );
             break;
+          case 'intelligence':
+            setSnapshot((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    marketIntelligence: event.payload.marketIntelligence,
+                    correlations: event.payload.correlations,
+                  }
+                : prev,
+            );
+            break;
+          case 'lifecycle':
+            setSnapshot((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    lifecycleStates: event.payload.lifecycleStates,
+                    lifecycleEvents: event.payload.lifecycleEvents,
+                  }
+                : prev,
+            );
+            break;
+          case 'ai_advisory':
+            setSnapshot((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    aiAdvisory: event.payload,
+                  }
+                : prev,
+            );
+            break;
           case 'reconciliation':
             setSnapshot((prev) =>
               prev
@@ -214,6 +423,7 @@ export default function App() {
     setSnapshot(null);
     setCandles([]);
     setActiveEpic(null);
+    hydratedKeyRef.current = null;
     setActiveTab('connect');
   };
 
@@ -255,6 +465,13 @@ export default function App() {
     void refreshSnapshot();
   };
 
+  const handleStrategyDeleted = (strategyId: string) => {
+    syncedStrategiesRef.current.delete(strategyId);
+    if (firebaseUser?.emailVerified) {
+      void deleteStrategyFromFirestore(firebaseUser.uid, strategyId).catch(() => undefined);
+    }
+  };
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0B1120] text-slate-100">
       <TopBar
@@ -272,6 +489,9 @@ export default function App() {
           onSelectTab={setActiveTab}
           session={snapshot?.session ?? null}
           health={snapshot?.health ?? null}
+          firebaseUser={firebaseUser}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onSignOutGoogle={() => void handleSignOutGoogle()}
         />
 
         <main className="flex-1 overflow-y-auto bg-[#0B1120]">
@@ -296,6 +516,17 @@ export default function App() {
               onOrderSubmitted={handleOrderSubmitted}
               onRefreshSnapshot={() => void refreshSnapshot()}
             />
+          ) : activeTab === 'intelligence' ? (
+            <MarketIntelligenceWorkspace
+              snapshot={snapshot}
+              activeEpic={activeEpic}
+              activeResolution={activeResolution}
+              onRefreshSnapshot={() => void refreshSnapshot()}
+              onOpenInTerminal={(epic) => {
+                setActiveTab('terminal');
+                void loadChartData(epic, activeResolution);
+              }}
+            />
           ) : activeTab === 'markets' ? (
             <MarketsWorkspace
               snapshot={snapshot}
@@ -309,6 +540,7 @@ export default function App() {
             <StrategiesWorkspace
               snapshot={snapshot}
               onStrategiesChanged={() => void refreshSnapshot()}
+              onStrategyDeleted={handleStrategyDeleted}
             />
           ) : activeTab === 'orders' ? (
             <OrdersPositionsWorkspace

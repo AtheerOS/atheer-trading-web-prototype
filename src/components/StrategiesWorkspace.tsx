@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Power, ShieldAlert, Trash2 } from 'lucide-react';
+import { BarChart3, Plus, Power, ShieldAlert, Trash2 } from 'lucide-react';
 import type {
   ChartResolution,
   StrategyConfig,
@@ -9,6 +9,7 @@ import type {
 import {
   createStrategy,
   deleteStrategy,
+  runStrategyBacktestApi,
   setStrategyArmed,
   updateStrategy,
 } from '../lib/api';
@@ -16,6 +17,7 @@ import {
 interface StrategiesWorkspaceProps {
   snapshot: WorkspaceSnapshot;
   onStrategiesChanged: () => void;
+  onStrategyDeleted?: (id: string) => void;
 }
 
 const TEMPLATES: Array<{ id: StrategyTemplateId; label: string; desc: string }> = [
@@ -39,11 +41,32 @@ const TEMPLATES: Array<{ id: StrategyTemplateId; label: string; desc: string }> 
     label: 'MACD Histogram Momentum',
     desc: 'Captures impulse shifts when MACD histogram crosses zero on live Capital.com bars.',
   },
+  {
+    id: 'PULLBACK_TREND',
+    label: 'Pullback Trend Continuation',
+    desc: 'Enters trend pullbacks aligned with Supertrend and RSI momentum reclaim.',
+  },
+  {
+    id: 'VOLATILITY_SQUEEZE',
+    label: 'Bollinger/Keltner Volatility Squeeze',
+    desc: 'Detects compression release when Bollinger Bands expand outside Keltner Channels.',
+  },
+  {
+    id: 'MULTI_TIMEFRAME',
+    label: 'Multi-Timeframe Confluence',
+    desc: 'Requires higher-timeframe directional bias + Supertrend + EMA/MACD alignment.',
+  },
+  {
+    id: 'AI_ASSISTED',
+    label: 'AI-Assisted Quantitative Regime',
+    desc: 'Combines Market Structure BOS, Z-Score bounds, and Supertrend with Risk Engine gating.',
+  },
 ];
 
 export const StrategiesWorkspace: React.FC<StrategiesWorkspaceProps> = ({
   snapshot,
   onStrategiesChanged,
+  onStrategyDeleted,
 }) => {
   const availableEpics = Object.keys(snapshot.instruments);
   const [showBuilder, setShowBuilder] = useState(false);
@@ -116,7 +139,21 @@ export const StrategiesWorkspace: React.FC<StrategiesWorkspaceProps> = ({
     setBusyId(id);
     try {
       await deleteStrategy(id);
+      onStrategyDeleted?.(id);
       onStrategiesChanged();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRunBacktest = async (id: string) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      await runStrategyBacktestApi(id);
+      onStrategiesChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Backtest failed');
     } finally {
       setBusyId(null);
     }
@@ -335,13 +372,25 @@ export const StrategiesWorkspace: React.FC<StrategiesWorkspaceProps> = ({
             >
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-400/15 pb-3">
                 <div>
-                  <h3 className="font-display text-sm font-semibold text-slate-100">{s.name}</h3>
+                  <h3 className="font-display text-sm font-semibold text-slate-100">
+                    {s.name} <span className="font-mono text-xs text-slate-500">v{s.version ?? 1}</span>
+                  </h3>
                   <div className="mt-1 font-mono text-xs text-slate-400">
                     {s.epic} · {s.resolution} · {s.template} · Size {s.orderSize}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === s.id}
+                    onClick={() => void handleRunBacktest(s.id)}
+                    className="inline-flex items-center gap-1 rounded border border-slate-400/20 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-[#1E293B] whitespace-nowrap disabled:opacity-45"
+                  >
+                    <BarChart3 className="h-3.5 w-3.5 text-blue-400" />
+                    Backtest
+                  </button>
+
                   <button
                     type="button"
                     disabled={busyId === s.id}
@@ -402,25 +451,70 @@ export const StrategiesWorkspace: React.FC<StrategiesWorkspaceProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-400">Orders Routed</div>
-                  <div className="mt-0.5 font-mono tabular-nums text-slate-200">
-                    {s.ordersSubmittedCount}
+                  <div className="text-[11px] text-slate-400">Orchestrator</div>
+                  <div
+                    className={`mt-0.5 font-mono font-medium ${
+                      s.orchestratorStatus === 'ELIGIBLE'
+                        ? 'text-emerald-400'
+                        : s.orchestratorStatus === 'AUTO_SUSPENDED'
+                          ? 'text-red-400'
+                          : 'text-amber-300'
+                    }`}
+                  >
+                    {s.orchestratorStatus ?? 'ELIGIBLE'}
                   </div>
                 </div>
               </div>
 
-              <div className="border-t border-slate-400/10 pt-3 text-xs">
+              {s.lastBacktest && (
+                <div className="grid grid-cols-2 gap-2 rounded border border-slate-400/15 bg-[#0B1120] px-3 py-2 font-mono text-[11px] tabular-nums sm:grid-cols-5">
+                  <div>
+                    <span className="text-slate-500">Trades </span>
+                    <span className="text-slate-200">{s.lastBacktest.totalTrades}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Win% </span>
+                    <span className="text-slate-200">{s.lastBacktest.winRatePct}%</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">PF </span>
+                    <span className="text-slate-200">{s.lastBacktest.profitFactor}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Ret </span>
+                    <span
+                      className={
+                        s.lastBacktest.netReturnPct >= 0 ? 'text-emerald-400' : 'text-red-400'
+                      }
+                    >
+                      {s.lastBacktest.netReturnPct >= 0 ? '+' : ''}
+                      {s.lastBacktest.netReturnPct}%
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">MaxDD </span>
+                    <span className="text-amber-300">{s.lastBacktest.maxDrawdownPct}%</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="border-t border-slate-400/10 pt-3 text-xs space-y-1">
                 <div className="flex items-center justify-between text-slate-400">
                   <span>Latest Signal Evaluation</span>
                   <span className="font-mono text-[11px] tabular-nums">
                     {s.lastEvaluatedAt ? new Date(s.lastEvaluatedAt).toLocaleTimeString() : 'Pending'}
                   </span>
                 </div>
-                <div className="mt-1 font-mono text-slate-200">
+                <div className="font-mono text-slate-200">
                   {s.lastSignal
                     ? `${s.lastSignal.direction} — ${s.lastSignal.reason}`
                     : 'Waiting for Capital.com candle series...'}
                 </div>
+                {s.orchestratorReason && (
+                  <div className="text-[11px] text-slate-400">
+                    Orchestrator: {s.orchestratorReason}
+                  </div>
+                )}
               </div>
             </div>
           );

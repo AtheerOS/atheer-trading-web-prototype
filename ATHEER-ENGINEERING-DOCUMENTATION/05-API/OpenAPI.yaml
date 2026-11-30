@@ -1,0 +1,340 @@
+openapi: 3.1.0
+info:
+  title: ATHEER Trading Pro Internal & Workstation API
+  version: 1.0.0
+  description: >
+    Authoritative REST API contract for ATHEER Trading Pro (/server.ts).
+    Includes implemented DEMO workstation endpoints and target Phase 5-8 governance endpoints.
+servers:
+  - url: https://ais-dev-nlw2mgfxn2or2x54laa576-685989392151.europe-west3.run.app
+    description: Current Verified HTTPS Dev Endpoint (DEMO-Only Guard Active)
+  - url: http://localhost:3000
+    description: Local Express Runtime
+
+security:
+  - SessionTokenAuth: []
+
+components:
+  securitySchemes:
+    SessionTokenAuth:
+      type: apiKey
+      in: header
+      name: x-session-token
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        details:
+          type: object
+    BrokerConnectRequest:
+      type: object
+      required: [apiKey, identifier, password, environment]
+      properties:
+        apiKey: { type: string }
+        identifier: { type: string }
+        password: { type: string, format: password }
+        environment: { type: string, enum: [demo, live] }
+    MarketOrderRequest:
+      type: object
+      required: [epic, direction, size]
+      properties:
+        epic: { type: string, example: BTCUSD }
+        direction: { type: string, enum: [BUY, SELL] }
+        size: { type: number, minimum: 0.0001 }
+        stopDistance: { type: number }
+        stopLevel: { type: number }
+        profitDistance: { type: number }
+        profitLevel: { type: number }
+        guaranteedStop: { type: boolean }
+        trailingStop: { type: boolean }
+        idempotencyKey: { type: string }
+    WorkingOrderRequest:
+      type: object
+      required: [epic, direction, size, level, type]
+      properties:
+        epic: { type: string }
+        direction: { type: string, enum: [BUY, SELL] }
+        size: { type: number }
+        level: { type: number }
+        type: { type: string, enum: [LIMIT, STOP] }
+        stopDistance: { type: number }
+        profitDistance: { type: number }
+        idempotencyKey: { type: string }
+    ModifyPositionRequest:
+      type: object
+      properties:
+        stopLevel: { type: number, nullable: true }
+        stopDistance: { type: number, nullable: true }
+        profitLevel: { type: number, nullable: true }
+        profitDistance: { type: number, nullable: true }
+        guaranteedStop: { type: boolean }
+        trailingStop: { type: boolean }
+    RiskPolicyInput:
+      type: object
+      properties:
+        maxRiskPerTradePct: { type: number }
+        maxDailyLossPct: { type: number }
+        maxConcurrentPositions: { type: integer }
+        maxSymbolExposurePct: { type: number }
+        maxPortfolioExposurePct: { type: number }
+        maxSpreadPct: { type: number }
+        minStopDistance: { type: number }
+        cooldownSeconds: { type: integer }
+
+paths:
+  /api/broker/ping-endpoint:
+    get:
+      summary: Verify backend and Capital.com endpoint reachability
+      security: []
+      parameters:
+        - name: environment
+          in: query
+          schema: { type: string, enum: [demo, live], default: demo }
+      responses:
+        '200':
+          description: Connectivity diagnostics returned
+
+  /api/broker/connect:
+    post:
+      summary: Authenticate Capital.com session server-side (CST stored in SessionManager only)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BrokerConnectRequest' }
+      responses:
+        '200':
+          description: Session token and initial workspace snapshot
+        '401':
+          description: Invalid broker credentials
+        '403':
+          description: Live connection blocked when CAP_ALLOW_LIVE_TRADING != true
+
+  /api/broker/disconnect:
+    post:
+      summary: Terminate broker session and clear server session tokens
+      responses:
+        '200': { description: Disconnected }
+
+  /api/workspace/snapshot:
+    get:
+      summary: Return full server-authoritative workspace state
+      responses:
+        '200': { description: WorkspaceSnapshot JSON }
+
+  /api/workspace/hydrate:
+    post:
+      summary: Hydrate persisted Firestore strategies, riskPolicy, and lifecycleConfig into active session
+      responses:
+        '200': { description: Hydrated workspace snapshot }
+
+  /api/broker/account:
+    put:
+      summary: Switch active Capital.com accountId (forces WS reconnect per Capital API rules)
+      responses:
+        '200': { description: Account switched }
+
+  /api/markets:
+    get:
+      summary: Search Capital.com markets by searchTerm or epics
+      parameters:
+        - { name: searchTerm, in: query, schema: { type: string } }
+        - { name: epics, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Instrument list }
+
+  /api/markets/navigation:
+    get:
+      summary: Fetch Capital.com market navigation tree
+      responses:
+        '200': { description: Navigation hierarchy }
+
+  /api/markets/{epic}:
+    get:
+      summary: Get instrument details, trading rules, and fresh quote
+      parameters:
+        - { name: epic, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: MarketDetails payload }
+
+  /api/markets/{epic}/sentiment:
+    get:
+      summary: Fetch client sentiment long/short percentages
+      parameters:
+        - { name: epic, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Sentiment object }
+
+  /api/chart/select:
+    post:
+      summary: Set active chart epic/resolution, hydrate candles, and subscribe WS stream
+      responses:
+        '200': { description: Historical prices & active subscription updated }
+
+  /api/stream/pin:
+    post:
+      summary: Pin or unpin instrument epic within 40-instrument WS subscription budget
+      responses:
+        '200': { description: Updated pinned list }
+
+  /api/orders/market:
+    post:
+      summary: Submit market order through CentralRiskEngine and ExecutionGateway
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarketOrderRequest' }
+      responses:
+        '200': { description: Confirmed execution and updated workspace snapshot }
+        '403': { description: LIVE_TRADING_LOCKED }
+        '422': { description: Rejected by CentralRiskEngine or broker }
+
+  /api/orders/working:
+    post:
+      summary: Submit LIMIT or STOP working order through CentralRiskEngine and ExecutionGateway
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkingOrderRequest' }
+      responses:
+        '200': { description: Working order confirmed }
+
+  /api/positions/{dealId}:
+    put:
+      summary: Modify open position stop/limit/trailing settings via RiskEngine + ExecutionGateway
+      parameters:
+        - { name: dealId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModifyPositionRequest' }
+      responses:
+        '200': { description: Position modified }
+    delete:
+      summary: Close open position via CentralRiskEngine + ExecutionGateway
+      parameters:
+        - { name: dealId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Position closed }
+
+  /api/workingorders/{dealId}:
+    put:
+      summary: Modify working order price or protections
+      parameters:
+        - { name: dealId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Working order updated }
+    delete:
+      summary: Cancel working order
+      parameters:
+        - { name: dealId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Working order cancelled }
+
+  /api/history/activity:
+    get:
+      summary: Query Capital.com account activity history
+      responses:
+        '200': { description: Activity entries }
+
+  /api/history/transactions:
+    get:
+      summary: Query Capital.com financial transactions ledger
+      responses:
+        '200': { description: Transaction entries }
+
+  /api/strategies:
+    post:
+      summary: Create algorithmic strategy definition
+      responses:
+        '200': { description: Created strategy }
+
+  /api/strategies/{id}:
+    patch:
+      summary: Update strategy parameters or regime filters
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Updated strategy }
+    delete:
+      summary: Disarm and remove strategy
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Strategy deleted }
+
+  /api/strategies/{id}/arm:
+    patch:
+      summary: Arm or disarm strategy for Central Strategy Orchestrator execution
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Arm state updated }
+
+  /api/strategies/{id}/backtest:
+    post:
+      summary: Execute deterministic historical simulation with spread and slippage
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Backtest metrics & trade log }
+
+  /api/intelligence/{epic}:
+    get:
+      summary: Compute or retrieve multi-indicator MarketIntelligenceSnapshot and regime classification
+      parameters:
+        - { name: epic, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: MarketIntelligenceSnapshot }
+
+  /api/intelligence/ai-advisory:
+    post:
+      summary: Request non-executing Gemini advisory brief for an epic and regime context
+      responses:
+        '200': { description: AIAdvisoryRecord (advisoryOnly=true) }
+
+  /api/positions/{dealId}/lifecycle:
+    patch:
+      summary: Set per-position Trade Lifecycle automation policy or override
+      parameters:
+        - { name: dealId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Lifecycle config updated }
+
+  /api/lifecycle/evaluate:
+    post:
+      summary: Run manual/periodic Trade Lifecycle evaluation pass on open positions
+      responses:
+        '200': { description: LifecycleEvaluationActions }
+
+  /api/risk/policy:
+    put:
+      summary: Update RiskPolicy thresholds (blocked if stricter/forbidden checks fail)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RiskPolicyInput' }
+      responses:
+        '200': { description: Updated RiskPolicy }
+
+  /api/risk/kill-switch:
+    post:
+      summary: Engage or reset emergency Kill Switch (auto-disarms all strategies)
+      responses:
+        '200': { description: KillSwitchState updated }
+
+  /api/reconcile:
+    post:
+      summary: Run full REST reconciliation across accounts, positions, working orders, and confirmations
+      responses:
+        '200': { description: ReconciliationReport }

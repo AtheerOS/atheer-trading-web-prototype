@@ -1,15 +1,21 @@
 import type {
   ActivityItem,
+  AiAdvisoryInsight,
+  BacktestSummary,
   BrokerEnvironment,
   BrokerSessionInfo,
   ChartResolution,
   ClientSentiment,
+  LifecycleEventRecord,
   MarketInstrument,
+  MarketIntelligenceReport,
   MarketNode,
   OhlcCandle,
   OrderDirection,
   OrderLedgerRecord,
+  PositionLifecycleState,
   ReconciliationReport,
+  RiskDecisionAudit,
   RiskPolicy,
   StrategyConfig,
   StrategyParameters,
@@ -108,6 +114,20 @@ export async function disconnectBroker(): Promise<void> {
 
 export async function fetchWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
   return apiRequest('/api/workspace/snapshot');
+}
+
+export async function hydrateWorkspaceState(payload: {
+  strategies?: StrategyConfig[];
+  riskPolicy?: Partial<RiskPolicy>;
+  orderLedger?: OrderLedgerRecord[];
+  lifecycleEvents?: LifecycleEventRecord[];
+  riskAudits?: RiskDecisionAudit[];
+}): Promise<WorkspaceSnapshot> {
+  const res = await apiRequest<{ snapshot: WorkspaceSnapshot }>('/api/workspace/hydrate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return res.snapshot;
 }
 
 export async function switchBrokerAccount(accountId: string): Promise<BrokerSessionInfo> {
@@ -287,6 +307,52 @@ export async function setStrategyArmed(id: string, armed: boolean): Promise<Stra
 
 export async function deleteStrategy(id: string): Promise<void> {
   await apiRequest(`/api/strategies/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function runStrategyBacktestApi(id: string): Promise<BacktestSummary> {
+  const res = await apiRequest<{ backtest: BacktestSummary }>(
+    `/api/strategies/${encodeURIComponent(id)}/backtest`,
+    { method: 'POST' },
+  );
+  return res.backtest;
+}
+
+export async function fetchMarketIntelligence(
+  epic: string,
+  resolution: ChartResolution = 'MINUTE_15',
+): Promise<MarketIntelligenceReport | null> {
+  const res = await apiRequest<{ report: MarketIntelligenceReport | null }>(
+    `/api/intelligence/${encodeURIComponent(epic)}?resolution=${encodeURIComponent(resolution)}`,
+  );
+  return res.report;
+}
+
+export async function requestAiAdvisory(): Promise<AiAdvisoryInsight> {
+  const res = await apiRequest<{ advisory: AiAdvisoryInsight }>('/api/intelligence/ai-advisory', {
+    method: 'POST',
+  });
+  return res.advisory;
+}
+
+export async function updatePositionLifecycleConfig(
+  dealId: string,
+  updates: { autoManaged?: boolean; trailingMode?: 'ATR_DYNAMIC' | 'STRUCTURE' | 'OFF' },
+): Promise<PositionLifecycleState> {
+  const res = await apiRequest<{ lifecycleState: PositionLifecycleState }>(
+    `/api/positions/${encodeURIComponent(dealId)}/lifecycle`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    },
+  );
+  return res.lifecycleState;
+}
+
+export async function evaluatePositionsLifecycle(): Promise<LifecycleEventRecord[]> {
+  const res = await apiRequest<{ events: LifecycleEventRecord[] }>('/api/lifecycle/evaluate', {
+    method: 'POST',
+  });
+  return res.events;
 }
 
 export async function updateRiskPolicy(updates: Partial<RiskPolicy>): Promise<RiskPolicy> {

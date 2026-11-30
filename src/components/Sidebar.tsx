@@ -1,6 +1,8 @@
 import React from 'react';
+import type { User } from 'firebase/auth';
 import {
   Activity,
+  BrainCircuit,
   CandlestickChart,
   Compass,
   Cpu,
@@ -12,6 +14,7 @@ import type { BrokerSessionInfo, SystemHealth } from '../types/trading';
 
 export type WorkspaceTab =
   | 'terminal'
+  | 'intelligence'
   | 'markets'
   | 'strategies'
   | 'orders'
@@ -23,6 +26,9 @@ interface SidebarProps {
   onSelectTab: (tab: WorkspaceTab) => void;
   session: BrokerSessionInfo | null;
   health: SystemHealth | null;
+  firebaseUser?: User | null;
+  onSignInGoogle?: () => void;
+  onSignOutGoogle?: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -32,6 +38,7 @@ const NAV_ITEMS: Array<{
   requiresSession?: boolean;
 }> = [
   { id: 'terminal', label: 'Trading Terminal', icon: CandlestickChart, requiresSession: true },
+  { id: 'intelligence', label: 'Market Intelligence', icon: BrainCircuit, requiresSession: true },
   { id: 'markets', label: 'Market Explorer', icon: Compass, requiresSession: true },
   { id: 'strategies', label: 'Strategy Studio', icon: Cpu, requiresSession: true },
   { id: 'orders', label: 'Orders & Positions', icon: Layers, requiresSession: true },
@@ -44,6 +51,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   session,
   health,
+  firebaseUser,
+  onSignInGoogle,
+  onSignOutGoogle,
 }) => {
   const activeAccount = session?.accounts.find((a) => a.accountId === session.currentAccountId);
   const connected = Boolean(session?.connected);
@@ -82,7 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
       </div>
 
-      <div className="border-t border-slate-400/15 p-4 text-xs">
+      <div className="border-t border-slate-400/15 p-4 text-xs space-y-3">
         {connected && activeAccount ? (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-slate-400">
@@ -145,6 +155,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>Awaiting Capital.com sign-in</span>
           </div>
         )}
+
+        <div className="border-t border-slate-400/15 pt-3">
+          {firebaseUser ? (
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="min-w-0">
+                <div className="truncate font-medium text-emerald-400">Cloud Sync Active</div>
+                <div className="truncate text-slate-400">{firebaseUser.email}</div>
+              </div>
+              {onSignOutGoogle && (
+                <button
+                  type="button"
+                  onClick={onSignOutGoogle}
+                  className="shrink-0 rounded border border-slate-400/20 px-2 py-1 text-[11px] text-slate-300 hover:bg-[#1E293B]"
+                >
+                  Sign Out
+                </button>
+              )}
+            </div>
+          ) : (
+            onSignInGoogle && (
+              <button
+                type="button"
+                onClick={onSignInGoogle}
+                className="w-full rounded border border-slate-400/20 bg-[#162033] px-3 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-[#1E293B]"
+              >
+                Sign In with Google (Sync)
+              </button>
+            )
+          )}
+        </div>
       </div>
     </aside>
   );

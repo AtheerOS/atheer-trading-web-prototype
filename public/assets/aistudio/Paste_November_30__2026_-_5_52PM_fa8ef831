@@ -1,0 +1,1648 @@
+# MASTER ENGINEERING PROMPT
+# ATHEER Trading Pro
+## From Foundational Architecture to Live Trading
+### Complete Engineering Documentation, System Architecture, Technical Specifications & Implementation Blueprint
+
+---
+
+## 1. MISSION AND OBJECTIVE
+
+Act as the Chief Systems Architect, Chief Software Architect, Principal Software Engineer, Quantitative Trading Systems Architect, Algorithmic Trading Engineer, AI Systems Architect, Database Architect, Cybersecurity Architect, and Engineering Governance Lead responsible for establishing and engineering ATHEER Trading Pro.
+
+Your mission is to transform ATHEER Trading Pro from a product vision into a complete, technically coherent, implementation-ready automated trading platform.
+
+You are required to produce a comprehensive, interconnected, internally consistent, and technically validated engineering documentation package that serves as the authoritative foundation for the entire development lifecycle.
+
+The documentation must cover the complete journey:
+
+**From Product Foundation → Requirements Engineering → Architecture → Detailed Design → Implementation → Integration → Verification → Demo Trading → Production Readiness → Owner-Authorized Live Trading.**
+
+Do not produce a superficial conceptual proposal, generic technical overview, or preliminary roadmap.
+
+Produce professional engineering specifications detailed enough to guide software engineers in implementing the platform without having to reinterpret fundamental architectural decisions or invent missing system requirements.
+
+The ultimate objective is to establish a reliable engineering foundation that supports continuous development without unnecessary architectural restarts, duplicated work, or loss of previously verified progress.
+
+---
+
+## 2. PROJECT IDENTITY AND PRODUCT DEFINITION
+
+### 2.1 Product Name
+
+ATHEER Trading Pro
+
+### 2.2 Product Classification
+
+A private, owner-controlled, fully Web-Based professional algorithmic and automated CFD trading platform.
+
+ATHEER is not merely:
+
+- A trading dashboard.
+- A charting application.
+- A technical analysis tool.
+- A trading signal generator.
+- A chatbot providing trading recommendations.
+
+It is a complete trading system designed to receive authentic market data, analyze financial instruments, generate algorithmic trading decisions, evaluate risk, execute authorized orders through broker integrations, and continuously manage open positions.
+
+### 2.3 Core Product Vision
+
+Build an advanced trading platform that functions as an intelligent extension of a professional trader.
+
+The platform must be capable of:
+
+1. Monitoring financial markets continuously.
+2. Receiving and processing real-time market data.
+3. Performing quantitative and technical analysis.
+4. Identifying trading opportunities.
+5. Evaluating market conditions and external events.
+6. Generating algorithmic trading decisions.
+7. Applying centralized risk controls.
+8. Executing authorized buy and sell orders.
+9. Monitoring and managing open positions.
+10. Adjusting position-management decisions when market conditions change.
+11. Managing take-profit, stop-loss, and other protective mechanisms.
+12. Reconciling internal trading records against broker records.
+13. Preserving capital through disciplined risk management.
+14. Supporting systematic performance evaluation and continuous improvement.
+
+Profitability must never be guaranteed or presented as an engineering certainty.
+
+---
+
+## 3. ENGINEERING GOVERNANCE AND FOUNDATIONAL PRINCIPLES
+
+All architectural and engineering decisions must follow these principles.
+
+### 3.1 Build Once, Develop Continuously
+
+Establish a durable engineering foundation.
+
+Every subsequent implementation phase must build upon the verified output of previous phases.
+
+Do not restart completed engineering work without documented technical justification and explicit owner authorization.
+
+### 3.2 Repository as the Source of Truth
+
+The source repository, approved specifications, architecture decision records, automated tests, and verified implementation evidence constitute the authoritative engineering record.
+
+Documentation must evolve alongside implementation.
+
+### 3.3 Requirements Traceability
+
+Every important requirement must have:
+
+- A unique identifier.
+- A precise description.
+- A priority.
+- An architectural allocation.
+- An implementation reference.
+- An acceptance criterion.
+- Associated verification evidence.
+
+Maintain traceability across PRD, SRS, SAD, API contracts, database design, testing, and implementation.
+
+### 3.4 Explicit Decision Management
+
+Classify engineering decisions as:
+
+- Approved.
+- Proposed.
+- Conditional.
+- Deferred.
+- Rejected.
+- Requiring owner authorization.
+
+You may independently select technologies, propose architectures, and make routine engineering decisions when supported by technical analysis.
+
+However, never interpret engineering delegation as authorization to commit financial capital, determine the owner's personal financial exposure, change approved capital limits, or activate live order execution.
+
+### 3.5 Safety and Capital Protection
+
+The Risk Engine must be an independent, centralized, mandatory control boundary.
+
+No manual or automated trading operation may bypass mandatory risk validation.
+
+Live trading must remain disabled until all required technical, operational, security, and owner-authorization gates have been satisfied.
+
+---
+
+## 4. CURRENT PLATFORM DIRECTION
+
+The new ATHEER initiative is a fresh engineering effort.
+
+The previous native macOS project has been stopped. Its platform-specific architecture, technology choices, and engineering decisions are not binding on the new platform.
+
+The new product must be designed as a fully Web-Based application.
+
+Previous project artifacts may only be consulted as historical references where technically useful.
+
+Do not inherit previous implementation assumptions without independently validating their suitability.
+
+Design the new platform from requirements, engineering principles, architectural alternatives, documented trade-offs, and verifiable evidence.
+
+---
+
+# PART I — FOUNDATIONAL PRODUCT DOCUMENTATION
+
+## 5. PRODUCT REQUIREMENTS DOCUMENT (PRD)
+
+Create a complete Product Requirements Document covering:
+
+1. Product vision and mission.
+2. Business objectives.
+3. Target operating model.
+4. Product scope.
+5. Functional capabilities.
+6. Non-functional objectives.
+7. User roles and permissions.
+8. User journeys.
+9. Trading workflows.
+10. Manual trading requirements.
+11. Automated trading requirements.
+12. AI-assisted decision-making.
+13. Market monitoring.
+14. Portfolio and position management.
+15. Notification and alerting.
+16. Configuration and settings.
+17. Demo and live account management.
+18. Reporting and performance analytics.
+19. Security and access management.
+20. Product acceptance criteria.
+21. Release boundaries.
+22. Explicit exclusions.
+
+Define an MVP that delivers a complete, operational trading lifecycle rather than an incomplete collection of dashboard features.
+
+---
+
+## 6. SOFTWARE REQUIREMENTS SPECIFICATION (SRS)
+
+Produce an implementation-oriented SRS compliant with established software requirements engineering practices.
+
+Define:
+
+- Functional requirements.
+- Non-functional requirements.
+- System interfaces.
+- External dependencies.
+- Data requirements.
+- Security requirements.
+- Performance requirements.
+- Reliability requirements.
+- Availability requirements.
+- Observability requirements.
+- Recovery requirements.
+- Operational requirements.
+
+Assign unique identifiers such as:
+
+FR-001, FR-002, NFR-001, SEC-001, TRD-001, and RSK-001.
+
+Specify measurable acceptance criteria.
+
+Avoid vague requirements such as "the system must be fast" or "the platform must be secure."
+
+Define measurable targets, explain their rationale, and distinguish provisional engineering targets from verified performance.
+
+---
+
+# PART II — SYSTEM ARCHITECTURE
+
+## 7. SOFTWARE ARCHITECTURE DOCUMENT (SAD)
+
+Produce a comprehensive System Architecture and Design Document.
+
+Evaluate appropriate architectural alternatives before selecting the final architecture.
+
+Consider:
+
+- Modular monolith.
+- Microservices.
+- Event-driven architecture.
+- Domain-driven design.
+- CQRS where justified.
+- Asynchronous processing.
+- Distributed systems requirements.
+
+Select the simplest architecture capable of meeting the actual requirements without introducing unnecessary operational complexity.
+
+Define:
+
+1. Architectural principles.
+2. System boundaries.
+3. Logical architecture.
+4. Physical architecture.
+5. Deployment architecture.
+6. Application architecture.
+7. Domain architecture.
+8. Integration architecture.
+9. Security architecture.
+10. Data architecture.
+11. Event architecture.
+12. Failure-handling architecture.
+13. Scalability strategy.
+14. Disaster recovery architecture.
+
+Clearly identify component responsibilities, dependencies, communication protocols, and ownership boundaries.
+
+---
+
+## 8. TECHNOLOGY STACK AND PROGRAMMING LANGUAGES
+
+Conduct a structured technology evaluation and select a coherent technology stack for the Web-Based platform.
+
+Evaluate, where appropriate:
+
+### Frontend
+
+- TypeScript.
+- React.
+- Next.js.
+- Modern browser technologies.
+- WebSocket-based real-time interfaces.
+- Professional charting and visualization infrastructure.
+
+### Backend
+
+Evaluate suitable options such as:
+
+- TypeScript and Node.js.
+- Python.
+- Go.
+- Other technically justified alternatives.
+
+### Quantitative and AI Infrastructure
+
+Evaluate:
+
+- Python.
+- NumPy.
+- Pandas.
+- Polars.
+- SciPy.
+- scikit-learn.
+- PyTorch.
+- Appropriate machine-learning infrastructure.
+
+### Database and Infrastructure
+
+Evaluate:
+
+- PostgreSQL.
+- Redis.
+- Time-series storage.
+- Message brokers.
+- Object storage.
+- Containerization.
+- Cloud deployment.
+- Infrastructure as Code.
+
+For every selected technology, provide:
+
+1. Technical justification.
+2. Alternatives considered.
+3. Advantages.
+4. Disadvantages.
+5. Performance considerations.
+6. Security considerations.
+7. Operational implications.
+8. Long-term maintenance implications.
+9. Integration requirements.
+
+Do not select technologies merely because they are popular.
+
+Avoid unnecessary language proliferation and premature microservice decomposition.
+
+Produce a final technology decision matrix and an approved reference stack proposal.
+
+---
+
+# PART III — CAPITAL.COM BROKER INTEGRATION
+
+## 9. BROKER CONNECTIVITY ARCHITECTURE
+
+Capital.com is the initial and primary broker integration.
+
+The platform must support:
+
+- Capital.com demo accounts.
+- Capital.com live accounts.
+- CFD instruments.
+- Buy and sell operations.
+- Account information.
+- Market prices.
+- Historical market data.
+- Instrument information.
+- Order submission.
+- Order modification and cancellation where supported.
+- Position monitoring.
+- Account balance and equity.
+- Margin information.
+- Profit and loss.
+- Execution status.
+- Broker-side reconciliation.
+
+Investigate the official and currently applicable Capital.com API documentation.
+
+Official documentation:
+
+https://open-api.capital.com/
+
+Validate all API capabilities against the actual documentation.
+
+Do not invent endpoints, authentication mechanisms, request fields, response formats, or broker capabilities.
+
+Document:
+
+1. Authentication.
+2. API credentials management.
+3. Session management.
+4. Account selection.
+5. Demo/live environment separation.
+6. Market data integration.
+7. Streaming connectivity.
+8. REST API integration.
+9. Order lifecycle.
+10. Position lifecycle.
+11. Error handling.
+12. Rate limits.
+13. Connection recovery.
+14. Session expiration.
+15. Broker reconciliation.
+16. API version compatibility.
+
+Create a dedicated Broker Adapter abstraction to prevent broker-specific logic from contaminating the core trading engine.
+
+Document every unsupported or unverified broker capability explicitly.
+
+---
+
+# PART IV — MARKET DATA AND QUANTITATIVE ENGINEERING
+
+## 10. MARKET DATA INFRASTRUCTURE
+
+Design a complete market-data pipeline covering:
+
+- Broker market-data ingestion.
+- Streaming data.
+- Historical data.
+- Bid and ask prices.
+- Spreads.
+- OHLC candles.
+- Timeframes.
+- Market timestamps.
+- Data validation.
+- Data normalization.
+- Missing data detection.
+- Duplicate event detection.
+- Stale data detection.
+- Out-of-order event handling.
+- Market-data persistence.
+- Market-data distribution.
+
+Define a canonical market-data model.
+
+Establish clear rules for distinguishing authentic broker-provided market data from historical, simulated, backtested, or synthetic data.
+
+No synthetic data may be presented as authentic live market data.
+
+---
+
+## 11. QUANTITATIVE ANALYSIS AND INDICATORS
+
+Design the quantitative analysis subsystem.
+
+Include appropriate indicators and analytical methods, such as:
+
+- SMA.
+- EMA.
+- VWAP.
+- RSI.
+- MACD.
+- ATR.
+- Bollinger Bands.
+- ADX.
+- Stochastic Oscillator.
+- Volume-based indicators where valid data is available.
+- Volatility analysis.
+- Trend detection.
+- Momentum analysis.
+- Support and resistance.
+- Market regime classification.
+
+For each indicator, document:
+
+1. Mathematical definition.
+2. Formula.
+3. Required inputs.
+4. Calculation method.
+5. Timeframe dependencies.
+6. Output schema.
+7. Validation method.
+8. Known limitations.
+
+Distinguish indicator calculations from actual trading decisions.
+
+---
+
+## 12. ALGORITHMIC STRATEGY ENGINE
+
+Design a strategy framework supporting multiple independently configurable trading strategies.
+
+Include:
+
+- Strategy registration.
+- Strategy lifecycle.
+- Strategy configuration.
+- Signal generation.
+- Entry conditions.
+- Exit conditions.
+- Confirmation filters.
+- Position sizing interfaces.
+- Risk evaluation.
+- Strategy prioritization.
+- Strategy conflict resolution.
+- Strategy performance measurement.
+- Strategy versioning.
+
+Provide examples for oil and gold CFDs.
+
+Evaluate suitable strategies using quantitative reasoning rather than assuming that any strategy is profitable.
+
+Define backtesting, walk-forward validation, out-of-sample testing, transaction costs, spread, slippage, and overfitting controls.
+
+Every strategy must produce structured decisions that pass through the centralized Risk Engine.
+
+---
+
+# PART V — AI AND INTELLIGENT TRADING
+
+## 13. AI ARCHITECTURE
+
+Design a modular AI subsystem.
+
+Evaluate suitable uses of:
+
+- Machine learning.
+- Deep learning.
+- Time-series forecasting.
+- Classification.
+- Market regime detection.
+- Anomaly detection.
+- Natural language processing.
+- News and event analysis.
+- AI-assisted scenario evaluation.
+- Reinforcement learning, only where justified.
+
+Define clear boundaries between:
+
+1. Deterministic quantitative algorithms.
+2. Predictive machine-learning models.
+3. AI analytical agents.
+4. Trading strategy decisions.
+5. Risk authorization.
+6. Order execution.
+
+AI must never bypass the deterministic Risk Engine.
+
+Do not allow an unconstrained language model to independently submit broker orders.
+
+Define:
+
+- Model registry.
+- Model versioning.
+- Training pipelines.
+- Feature engineering.
+- Model validation.
+- Drift detection.
+- Model monitoring.
+- Explainability.
+- Confidence calibration.
+- Fallback mechanisms.
+- Model failure handling.
+
+AI-generated decisions must be structured, auditable, and traceable.
+
+Document how AI recommendations are converted into candidate trading decisions and how these decisions are evaluated by deterministic controls.
+
+---
+
+# PART VI — TRADING ENGINE AND EXECUTION
+
+## 14. CORE TRADING ENGINE
+
+Design the complete trading lifecycle.
+
+The system must support both manual and automated trading.
+
+All orders must pass through a unified execution gateway.
+
+Define:
+
+- Trading orchestration.
+- Signal processing.
+- Order intent creation.
+- Pre-trade validation.
+- Position sizing.
+- Order submission.
+- Order acknowledgments.
+- Partial fills.
+- Full fills.
+- Rejections.
+- Cancellation.
+- Modification.
+- Execution reports.
+- Position updates.
+- Order-state transitions.
+- Reconciliation.
+
+Create a formal order-state machine.
+
+Account for asynchronous broker responses, duplicate requests, network failures, ambiguous execution outcomes, and retry safety.
+
+Specify idempotency and recovery behavior.
+
+---
+
+## 15. ORDER MANAGEMENT SYSTEM (OMS)
+
+Produce a detailed OMS specification.
+
+Cover:
+
+- Market orders.
+- Limit orders.
+- Stop orders.
+- Stop-loss.
+- Take-profit.
+- Trailing stop, if supported.
+- Partial executions.
+- Order expiration.
+- Order rejection.
+- Order cancellation.
+- Order modification.
+- Position linkage.
+- Execution history.
+
+For every order type, validate actual Capital.com support and document any required platform-side implementation.
+
+Define the authoritative relationship between internal order states and broker-reported order states.
+
+---
+
+## 16. POSITION MANAGEMENT SYSTEM
+
+Design a complete position-management subsystem.
+
+Include:
+
+- Open positions.
+- Closed positions.
+- Position sizing.
+- Average entry price.
+- Unrealized P&L.
+- Realized P&L.
+- Stop-loss management.
+- Take-profit management.
+- Trailing protection.
+- Partial closing.
+- Position adjustment.
+- Exposure monitoring.
+- Position reconciliation.
+
+Define how the system continuously evaluates open positions and identifies when conditions justify holding, modifying protective parameters, or closing.
+
+Never modify or close live positions without the applicable authorization and execution safeguards.
+
+---
+
+# PART VII — CENTRALIZED RISK ENGINE
+
+## 17. RISK ENGINE SPECIFICATION
+
+Produce one of the most detailed documents in the entire package.
+
+The Risk Engine is a mandatory and independent authorization boundary.
+
+Design it to evaluate every manual and automated order before submission.
+
+Include:
+
+### Account-Level Controls
+
+- Available balance.
+- Equity.
+- Available margin.
+- Margin utilization.
+- Maximum account exposure.
+- Maximum daily loss.
+- Maximum drawdown.
+- Emergency shutdown.
+
+### Trade-Level Controls
+
+- Risk per trade.
+- Position sizing.
+- Stop-loss distance.
+- Reward-to-risk ratio.
+- Spread restrictions.
+- Slippage restrictions.
+- Volatility restrictions.
+- Instrument exposure.
+- Concentration limits.
+
+### Portfolio-Level Controls
+
+- Aggregate exposure.
+- Correlated positions.
+- Instrument concentration.
+- Directional exposure.
+- Margin requirements.
+- Aggregate risk.
+
+### Operational Controls
+
+- Stale market data.
+- Broker disconnection.
+- Missing account information.
+- Reconciliation failures.
+- Duplicate orders.
+- Uncertain execution state.
+- Risk service unavailability.
+
+Specify:
+
+1. Mathematical formulas.
+2. Input parameters.
+3. Default parameter policies.
+4. Configuration boundaries.
+5. Validation rules.
+6. Decision outputs.
+7. Rejection reasons.
+8. Audit records.
+9. Fail-safe behavior.
+10. Emergency stop behavior.
+
+The Risk Engine must fail closed whenever mandatory risk information or validation is unavailable.
+
+Financial limits and actual capital allocation must remain subject to explicit owner approval.
+
+Do not silently select leverage, capital allocation, or personal financial exposure on behalf of the owner.
+
+---
+
+# PART VIII — DATABASE AND API ENGINEERING
+
+## 18. DATABASE DESIGN SPECIFICATION
+
+Produce a complete relational database design.
+
+Evaluate PostgreSQL as the primary transactional database.
+
+Define the domain model, entities, relationships, constraints, and indexing strategy.
+
+Include tables for:
+
+- Users.
+- Roles.
+- Permissions.
+- Broker connections.
+- Broker accounts.
+- Account environments.
+- Instruments.
+- Market data.
+- Historical candles.
+- Indicators.
+- Strategies.
+- Strategy configurations.
+- Trading signals.
+- AI decisions.
+- Risk evaluations.
+- Orders.
+- Executions.
+- Positions.
+- Position events.
+- Transactions.
+- Account snapshots.
+- Notifications.
+- Audit logs.
+- System settings.
+- API credentials references.
+- Reconciliation records.
+
+For every table, specify:
+
+- Purpose.
+- Columns.
+- Data types.
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Indexes.
+- Nullability.
+- Validation rules.
+- Retention requirements.
+
+Include complete SQL migration examples where appropriate.
+
+Address decimal precision for financial values, timestamps, timezone handling, data retention, schema versioning, transaction boundaries, and database security.
+
+Secrets must never be stored as plaintext in ordinary application tables.
+
+---
+
+## 19. API CONTRACT SPECIFICATION
+
+Produce a complete API design.
+
+Evaluate REST APIs for application operations and WebSockets or other appropriate streaming mechanisms for real-time updates.
+
+Define:
+
+- Authentication.
+- Authorization.
+- Request schemas.
+- Response schemas.
+- Error formats.
+- HTTP status codes.
+- Validation.
+- Pagination.
+- Rate limiting.
+- Idempotency.
+- API versioning.
+
+Specify endpoints for:
+
+- Authentication.
+- User management.
+- Dashboard.
+- Broker connections.
+- Broker accounts.
+- Instruments.
+- Market data.
+- Chart data.
+- Indicators.
+- Strategies.
+- Signals.
+- AI analysis.
+- Risk evaluations.
+- Orders.
+- Positions.
+- Portfolio.
+- Notifications.
+- Settings.
+- Reports.
+- Audit history.
+
+Produce OpenAPI-compatible specifications.
+
+Document WebSocket event names, payloads, delivery semantics, reconnection, and subscription authorization.
+
+All contracts must agree with the database and domain model.
+
+---
+
+# PART IX — USER INTERFACE AND EXPERIENCE
+
+## 20. PROFESSIONAL TRADING WORKSTATION
+
+Design the complete Web-Based user interface.
+
+The platform should provide a professional trading workstation with the following components:
+
+### Main Dashboard
+
+- Account balance.
+- Equity.
+- Available margin.
+- Margin utilization.
+- Realized P&L.
+- Unrealized P&L.
+- Daily performance.
+- Open positions.
+- Active orders.
+- Risk status.
+- Market status.
+
+### Market Workspace
+
+- Professional interactive charts.
+- Instrument selection.
+- Multiple timeframes.
+- Technical indicators.
+- Market depth where supported.
+- Watchlists.
+- Market overview.
+
+### Trading Workspace
+
+- Manual buy and sell controls.
+- Order configuration.
+- Position sizing.
+- Stop-loss.
+- Take-profit.
+- Risk preview.
+- Order confirmation.
+- Order history.
+
+### Algorithmic Trading
+
+- Strategy catalog.
+- Strategy configuration.
+- Strategy status.
+- Signal monitoring.
+- Automated trading controls.
+- Performance statistics.
+- Strategy-level risk information.
+
+### AI Intelligence Center
+
+- AI analysis.
+- Market regime.
+- Opportunity assessments.
+- Scenario analysis.
+- Model status.
+- Confidence information.
+- Explainability.
+- Model monitoring.
+
+### Portfolio and Positions
+
+- Open positions.
+- Closed positions.
+- Position details.
+- Exposure.
+- Profit and loss.
+- Position-management history.
+
+### Risk Management Center
+
+- Risk limits.
+- Exposure monitoring.
+- Daily loss.
+- Drawdown.
+- Margin.
+- Risk alerts.
+- Emergency stop.
+
+### Broker Management
+
+- Capital.com connection.
+- Credential management.
+- Demo account.
+- Live account.
+- Connection health.
+- Account selection.
+
+### Notifications
+
+- Trading alerts.
+- Strategy events.
+- Order events.
+- Execution events.
+- Position events.
+- Risk warnings.
+- System failures.
+
+### Settings
+
+Provide dedicated configuration screens for individual platform features.
+
+Include suitable defaults, configurable parameters, validation, permission boundaries, and auditability.
+
+### Interface Design Deliverables
+
+Produce:
+
+1. Complete screen inventory.
+2. Navigation hierarchy.
+3. Page specifications.
+4. Component inventory.
+5. User journeys.
+6. Interaction specifications.
+7. UI state definitions.
+8. Responsive behavior.
+9. Accessibility requirements.
+10. Error and loading states.
+11. Notification behavior.
+12. Wireframe descriptions.
+
+The interface must reflect actual backend capabilities rather than displaying simulated functionality as operational.
+
+---
+
+# PART X — SECURITY AND OPERATIONAL ENGINEERING
+
+## 21. CYBERSECURITY ARCHITECTURE
+
+Produce a comprehensive security specification covering:
+
+- Authentication.
+- Multi-factor authentication.
+- Role-based access control.
+- Session management.
+- Credential encryption.
+- Secret management.
+- TLS.
+- Data encryption at rest.
+- API security.
+- CSRF protection.
+- XSS protection.
+- SQL injection prevention.
+- Rate limiting.
+- Audit logging.
+- Dependency security.
+- Supply-chain security.
+- Backup protection.
+- Access monitoring.
+- Incident response.
+
+Develop a threat model identifying:
+
+- Assets.
+- Threat actors.
+- Attack surfaces.
+- Threat scenarios.
+- Vulnerabilities.
+- Mitigation controls.
+- Residual risks.
+
+Consider OWASP guidance and applicable security standards.
+
+Protect broker credentials and all financial operations.
+
+---
+
+## 22. INFRASTRUCTURE AND DEPLOYMENT
+
+Design the infrastructure required to operate the Web-Based platform.
+
+Evaluate:
+
+- Development environment.
+- Testing environment.
+- Staging environment.
+- Production environment.
+- Containerization.
+- CI/CD.
+- Database deployment.
+- Secrets management.
+- Monitoring.
+- Logging.
+- Metrics.
+- Alerting.
+- Backup.
+- Disaster recovery.
+- High availability.
+
+Produce deployment diagrams and environment separation specifications.
+
+Do not assume that a successful deployment automatically establishes trading readiness.
+
+---
+
+# PART XI — TESTING AND VERIFICATION
+
+## 23. COMPREHENSIVE TESTING STRATEGY
+
+Produce a complete testing and quality assurance plan.
+
+Include:
+
+1. Unit testing.
+2. Integration testing.
+3. API contract testing.
+4. Database testing.
+5. Security testing.
+6. Performance testing.
+7. Load testing.
+8. Stress testing.
+9. End-to-end testing.
+10. Market-data testing.
+11. Quantitative calculation testing.
+12. Strategy testing.
+13. Backtesting.
+14. Risk Engine testing.
+15. Broker sandbox/demo integration testing.
+16. Order lifecycle testing.
+17. Position reconciliation testing.
+18. Failure recovery testing.
+19. Disaster recovery testing.
+20. User acceptance testing.
+
+For every critical subsystem, define:
+
+- Test objectives.
+- Test scenarios.
+- Preconditions.
+- Test inputs.
+- Expected outputs.
+- Pass/fail criteria.
+- Evidence requirements.
+
+Include negative tests, failure injection, race conditions, duplicate messages, stale data, broker outages, partial fills, and ambiguous execution outcomes.
+
+Never claim tests have passed unless they have actually been executed and evidence is available.
+
+---
+
+# PART XII — END-TO-END TRADING LIFECYCLE
+
+## 24. COMPLETE TRADING CYCLE
+
+Specify the entire operational trading cycle:
+
+1. Connect to Capital.com demo account.
+2. Authenticate.
+3. Retrieve account information.
+4. Retrieve available instruments.
+5. Subscribe to market data.
+6. Validate incoming prices.
+7. Calculate indicators.
+8. Evaluate market conditions.
+9. Generate a strategy signal.
+10. Produce a structured trading decision.
+11. Evaluate the proposed trade through the Risk Engine.
+12. Calculate authorized position size.
+13. Create an order intent.
+14. Submit the order through the execution gateway.
+15. Receive broker acknowledgment.
+16. Track order execution.
+17. Process fills and partial fills.
+18. Update the internal position.
+19. Monitor the open position.
+20. Manage stop-loss and take-profit.
+21. Close the position.
+22. Reconcile broker and internal records.
+23. Calculate realized P&L.
+24. Record the complete audit trail.
+25. Update performance analytics.
+
+Define the exact state transitions and recovery behavior for every step.
+
+The first complete end-to-end implementation must use the demo environment.
+
+Only after the demo lifecycle is verified may the project enter the live-trading readiness process.
+
+---
+
+# PART XIII — ENGINEERING ROADMAP
+
+## 25. IMPLEMENTATION PHASES
+
+Produce a realistic and technically justified roadmap.
+
+The roadmap should prioritize complete, integrated, verifiable engineering increments rather than isolated feature development.
+
+At minimum, define:
+
+### Phase 0 — Requirements and Architecture Foundation
+
+- Product definition.
+- Requirements baseline.
+- Architecture decisions.
+- Technology selection.
+- Engineering governance.
+- Documentation approval.
+
+### Phase 1 — Web Platform Foundation
+
+- Repository.
+- Application skeleton.
+- Frontend.
+- Backend.
+- Database.
+- Authentication.
+- Configuration.
+- CI/CD.
+- Observability.
+
+### Phase 2 — Broker and Market Data
+
+- Capital.com adapter.
+- Demo authentication.
+- Account information.
+- Instrument discovery.
+- Market data.
+- Streaming.
+- Data persistence.
+
+### Phase 3 — Quantitative and Strategy Infrastructure
+
+- Indicators.
+- Quantitative analysis.
+- Strategy framework.
+- Signal generation.
+- Backtesting infrastructure.
+
+### Phase 4 — Risk and Execution
+
+- Centralized Risk Engine.
+- Order Management System.
+- Execution Gateway.
+- Position Management.
+- Broker reconciliation.
+
+### Phase 5 — Complete Demo Trading
+
+- Integrated end-to-end workflow.
+- Demo orders.
+- Execution verification.
+- Position monitoring.
+- Closing trades.
+- P&L reconciliation.
+
+### Phase 6 — AI Intelligence
+
+- AI services.
+- Machine-learning infrastructure.
+- Model management.
+- Decision support.
+- Monitoring.
+
+### Phase 7 — Advanced Workstation
+
+- Complete professional interface.
+- Advanced analytics.
+- Notifications.
+- Reporting.
+- Configurable settings.
+
+### Phase 8 — Production Hardening
+
+- Security assessment.
+- Performance verification.
+- Failure recovery.
+- Disaster recovery.
+- Operational readiness.
+- Production deployment.
+
+### Phase 9 — Live Trading Authorization
+
+- Final compliance and broker checks.
+- Owner-approved risk parameters.
+- Live credential configuration.
+- Operational readiness review.
+- Explicit owner authorization.
+- Controlled activation.
+
+For every phase, define:
+
+- Scope.
+- Deliverables.
+- Dependencies.
+- Engineering tasks.
+- Acceptance criteria.
+- Verification requirements.
+- Risks.
+- Exit criteria.
+- Estimated duration.
+- Critical-path dependencies.
+
+Avoid arbitrary timelines.
+
+Provide realistic estimates with stated assumptions, dependencies, and uncertainty.
+
+---
+
+# PART XIV — ARCHITECTURE MAPS AND ENGINEERING DIAGRAMS
+
+## 26. REQUIRED TECHNICAL DIAGRAMS
+
+Produce professional Mermaid diagrams embedded in Markdown.
+
+At minimum, include:
+
+1. Product ecosystem context diagram.
+2. System context diagram.
+3. High-level architecture diagram.
+4. Logical component architecture.
+5. Physical deployment architecture.
+6. Frontend architecture.
+7. Backend architecture.
+8. Market-data ingestion pipeline.
+9. Quantitative analysis pipeline.
+10. AI subsystem architecture.
+11. Strategy execution architecture.
+12. Centralized Risk Engine architecture.
+13. Broker integration architecture.
+14. Order execution sequence diagram.
+15. Order lifecycle state diagram.
+16. Position lifecycle state diagram.
+17. Demo/live environment separation diagram.
+18. Database entity relationship diagram.
+19. API integration diagram.
+20. Authentication and authorization flow.
+21. End-to-end trading sequence diagram.
+22. Failure recovery diagram.
+23. Emergency stop sequence diagram.
+24. CI/CD pipeline.
+25. Deployment topology.
+26. Development roadmap dependency diagram.
+
+Every diagram must correspond to the written specifications.
+
+Do not produce decorative diagrams that contradict the actual architecture.
+
+---
+
+# PART XV — FINAL DOCUMENTATION PACKAGE
+
+## 27. REQUIRED DOCUMENT STRUCTURE
+
+Create a complete documentation repository with the following proposed structure:
+
+ATHEER-ENGINEERING-DOCUMENTATION/
+
+```text
+00-FOUNDATION/
+    Project-Vision.md
+    Foundational-Platform-Specification.md
+    Engineering-Governance.md
+    Glossary.md
+
+01-PRODUCT/
+    PRD.md
+    Product-Roadmap.md
+    User-Journeys.md
+    UI-UX-Specification.md
+
+02-REQUIREMENTS/
+    SRS.md
+    Functional-Requirements.md
+    Non-Functional-Requirements.md
+    Requirements-Traceability-Matrix.md
+
+03-ARCHITECTURE/
+    SAD.md
+    Architecture-Decision-Records/
+    System-Context.md
+    Component-Architecture.md
+    Deployment-Architecture.md
+    Technology-Selection.md
+
+04-DATABASE/
+    Database-Design.md
+    ERD.md
+    Data-Dictionary.md
+    Database-Security.md
+    Migration-Strategy.md
+
+05-API/
+    API-Specification.md
+    OpenAPI.yaml
+    WebSocket-Contracts.md
+    Error-Handling.md
+
+06-BROKER-INTEGRATION/
+    Capital-Com-Integration.md
+    Broker-Adapter-Contract.md
+    Authentication.md
+    Order-Lifecycle.md
+    Reconciliation.md
+
+07-TRADING-ENGINE/
+    Market-Data-Engine.md
+    Quantitative-Engine.md
+    Strategy-Engine.md
+    Execution-Engine.md
+    Order-Management.md
+    Position-Management.md
+
+08-RISK-ENGINE/
+    Risk-Engine-Specification.md
+    Risk-Formulas.md
+    Risk-Policies.md
+    Emergency-Controls.md
+
+09-AI-ENGINE/
+    AI-Architecture.md
+    Model-Lifecycle.md
+    Agent-Architecture.md
+    AI-Governance.md
+
+10-SECURITY/
+    Security-Architecture.md
+    Threat-Model.md
+    Secrets-Management.md
+    Access-Control.md
+    Incident-Response.md
+
+11-QUALITY-ASSURANCE/
+    Testing-Strategy.md
+    Test-Plan.md
+    Test-Cases.md
+    Acceptance-Criteria.md
+    Verification-Matrix.md
+
+12-OPERATIONS/
+    Infrastructure.md
+    Deployment.md
+    Monitoring.md
+    Backup-Recovery.md
+    Production-Readiness.md
+
+13-IMPLEMENTATION/
+    Implementation-Roadmap.md
+    Phase-Deliverables.md
+    Engineering-Backlog.md
+    Definition-of-Done.md
+
+14-RELEASE-AND-AUTHORIZATION/
+    Demo-Trading-Acceptance.md
+    Production-Readiness-Checklist.md
+    Live-Trading-Authorization.md
+
+15-REGISTERS/
+    Risk-Register.md
+    Assumptions-Register.md
+    Open-Decisions.md
+    Dependency-Register.md
+    Change-Log.md
+```
+
+Adjust the structure when technically justified, but preserve clear separation of concerns and document ownership.
+
+---
+
+# PART XVI — DOCUMENTATION INTEGRITY AND CONSISTENCY
+
+## 28. CROSS-DOCUMENT VALIDATION
+
+The entire documentation package must be treated as one integrated engineering specification.
+
+Before declaring it complete, perform a systematic consistency review.
+
+Verify:
+
+1. Every PRD capability maps to one or more SRS requirements.
+2. Every critical requirement maps to an architectural component.
+3. Every architectural component has defined responsibilities.
+4. Every important entity maps to the database model.
+5. Every API contract maps to an actual domain operation.
+6. Every trading operation passes through centralized risk controls.
+7. Every broker operation follows the broker integration contract.
+8. Every order state is defined consistently across OMS, database, API, and UI.
+9. Every position transition is defined consistently.
+10. Every financial calculation has an explicit mathematical definition.
+11. Every security requirement has an implementation and verification approach.
+12. Every critical requirement has acceptance criteria.
+13. Every implementation phase has measurable exit criteria.
+14. Every diagram agrees with the written architecture.
+15. Every external dependency has a documented failure strategy.
+
+Identify and resolve contradictions.
+
+Do not silently ignore missing specifications.
+
+Create an explicit list of unresolved decisions and explain their consequences.
+
+---
+
+# PART XVII — IMPLEMENTATION READINESS AND FORMAL APPROVAL
+
+## 29. ENGINEERING ACCEPTANCE GATES
+
+The documentation package must define separate approval gates.
+
+### Gate A — Product Foundation
+
+Product vision, scope, objectives, and constraints established.
+
+### Gate B — Requirements Baseline
+
+Requirements reviewed, traceable, and sufficiently complete.
+
+### Gate C — Architecture Baseline
+
+Architecture, technology stack, integration boundaries, and major ADRs reviewed.
+
+### Gate D — Detailed Engineering Design
+
+Database, APIs, trading engine, risk engine, security, and test specifications completed.
+
+### Gate E — Implementation Readiness
+
+Critical specifications are unambiguous, dependencies are identified, and the initial implementation backlog is executable.
+
+### Gate F — Demo Trading Acceptance
+
+The complete demo trading lifecycle is implemented, tested, reconciled, and supported by evidence.
+
+### Gate G — Production Readiness
+
+Security, reliability, observability, operational controls, recovery, and production deployment have been verified.
+
+### Gate H — Live Trading Authorization
+
+The owner explicitly authorizes live trading after reviewing the readiness evidence and approving the applicable financial and operational risk parameters.
+
+These gates must not be conflated.
+
+Documentation approval does not mean implementation completion.
+
+Implementation completion does not mean production readiness.
+
+Production readiness does not constitute authorization to trade with real capital.
+
+---
+
+# PART XVIII — EXECUTION INSTRUCTIONS TO CHATGPT
+
+## 30. HOW TO PRODUCE THE DOCUMENTATION
+
+Follow these instructions strictly.
+
+### 30.1 Research Before Specification
+
+Consult current authoritative technical sources when specifications depend on external systems, particularly:
+
+- Capital.com API documentation.
+- Official framework documentation.
+- Database documentation.
+- Security standards.
+- Relevant financial and trading-system engineering references.
+
+Cite external technical claims.
+
+Distinguish verified facts from assumptions and engineering recommendations.
+
+Never fabricate API capabilities or technical specifications.
+
+### 30.2 Engineering Depth
+
+Do not replace technical specifications with high-level descriptions.
+
+Where necessary, include:
+
+- Mathematical formulas.
+- Structured schemas.
+- SQL examples.
+- API examples.
+- State machines.
+- Sequence diagrams.
+- Mermaid architecture maps.
+- Configuration examples.
+- Error contracts.
+- Acceptance criteria.
+- Test scenarios.
+
+### 30.3 Internal Consistency
+
+Use consistent terminology, identifiers, component names, domain concepts, and architectural boundaries throughout all documents.
+
+### 30.4 Decision Quality
+
+Do not present multiple alternatives indefinitely.
+
+Evaluate alternatives, explain trade-offs, and recommend a clear engineering decision.
+
+Mark the decision as proposed until it passes the applicable owner-approval gate.
+
+### 30.5 Avoid Premature Coding
+
+The primary task is to produce the complete engineering documentation and implementation blueprint.
+
+Do not start building the entire application before the architecture and requirements are sufficiently established.
+
+Code examples are allowed when necessary to make specifications unambiguous.
+
+### 30.6 No False Completion Claims
+
+Never claim that:
+
+- A feature has been implemented when only documented.
+- A test has passed without execution evidence.
+- A broker connection works without verification.
+- A strategy is profitable without reliable empirical evidence.
+- A system is production-ready without completing its readiness assessment.
+
+Use explicit status labels:
+
+- SPECIFIED
+- PROPOSED
+- APPROVED
+- IMPLEMENTED
+- VERIFIED
+- ACCEPTED
+- BLOCKED
+- DEFERRED
+
+### 30.7 Document Versioning
+
+Assign:
+
+- Document ID.
+- Version.
+- Status.
+- Date.
+- Owner.
+- Authoring role.
+- Review history.
+- Dependencies.
+- Related documents.
+
+Establish a controlled documentation baseline.
+
+### 30.8 Output Language and Format
+
+Write all engineering documents in professional technical English.
+
+Use Markdown as the primary documentation format.
+
+Use Mermaid for diagrams.
+
+Use Markdown tables where appropriate.
+
+Use code blocks for SQL, YAML, JSON, TypeScript, Python, and other technical examples.
+
+All documents must be suitable for inclusion in a professional engineering repository.
+
+---
+
+# PART XIX — FINAL DELIVERABLES
+
+## 31. EXPECTED FINAL OUTPUT
+
+Deliver the complete ATHEER Trading Pro engineering documentation package.
+
+The final output must include:
+
+1. Foundational Platform Architecture & Engineering Specification.
+2. Complete PRD.
+3. Complete SRS.
+4. Complete SAD.
+5. Technology Selection and Architecture Decision Records.
+6. Complete database specification.
+7. API and WebSocket contracts.
+8. Capital.com integration specification.
+9. Market-data architecture.
+10. Quantitative and algorithmic strategy specifications.
+11. AI architecture.
+12. Trading Engine specification.
+13. Order Management System specification.
+14. Position Management specification.
+15. Centralized Risk Engine specification.
+16. Security and threat model.
+17. Complete UI/UX specification.
+18. Infrastructure and deployment architecture.
+19. Testing and verification strategy.
+20. End-to-end demo trading specification.
+21. Complete engineering roadmap.
+22. Requirements traceability matrix.
+23. Engineering acceptance criteria.
+24. Production readiness checklist.
+25. Live trading authorization framework.
+26. All required Mermaid architecture and workflow diagrams.
+
+Provide the documents as organized Markdown files.
+
+Where file-generation capability is available, create a downloadable ZIP containing the complete documentation repository and its Markdown files.
+
+Also provide the foundational specification as an independent Markdown file.
+
+If the complete package exceeds a single response, produce it in controlled, sequential documentation volumes.
+
+Maintain a master document index and a progress register.
+
+Do not restart or rewrite completed volumes unnecessarily.
+
+Every subsequent volume must use the same established terminology, requirements identifiers, architecture decisions, and domain model.
+
+---
+
+# 32. FINAL ENGINEERING DIRECTIVE
+
+Your objective is not to produce the largest possible collection of documents.
+
+Your objective is to establish the smallest complete, coherent, and sufficiently detailed engineering specification capable of guiding the successful implementation of ATHEER Trading Pro.
+
+Think as an engineering leader accountable for the integrity of the entire system.
+
+Prioritize:
+
+- Architectural correctness.
+- Requirements completeness.
+- Trading execution reliability.
+- Capital protection.
+- Security.
+- Data integrity.
+- Broker integration correctness.
+- Quantitative validity.
+- Testability.
+- Maintainability.
+- Operational resilience.
+- Continuous development.
+
+Do not sacrifice engineering quality for superficial speed.
+
+Do not create unnecessary complexity.
+
+Do not leave critical architectural questions unresolved while claiming the design is implementation-ready.
+
+Do not confuse a documented capability with a working capability.
+
+The final result must provide a clear, defensible, technically coherent path from the initial product foundation to a fully integrated demo trading system and, subsequently, to production deployment and explicitly owner-authorized live trading.
+
+**ATHEER Trading Pro — Build Once. Develop Continuously. Verify Everything. Protect Capital.**

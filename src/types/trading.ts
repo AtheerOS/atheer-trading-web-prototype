@@ -162,7 +162,8 @@ export interface WorkingOrderRecord {
 export interface OrderLedgerRecord {
   internalOrderId: string;
   idempotencyKey: string;
-  source: 'MANUAL' | 'STRATEGY';
+  source: 'MANUAL' | 'STRATEGY' | 'LIFECYCLE';
+  action?: 'OPEN' | 'CLOSE' | 'MODIFY' | 'CANCEL';
   strategyId?: string;
   strategyName?: string;
   epic: string;
@@ -175,6 +176,7 @@ export interface OrderLedgerRecord {
   state: OrderLifecycleState;
   dealReference?: string;
   dealId?: string;
+  reservedExposure?: number;
   reason?: string;
   createdAt: number;
   updatedAt: number;
@@ -204,7 +206,11 @@ export type StrategyTemplateId =
   | 'EMA_CROSSOVER'
   | 'RSI_MEAN_REVERSION'
   | 'ATR_BREAKOUT'
-  | 'MACD_MOMENTUM';
+  | 'MACD_MOMENTUM'
+  | 'PULLBACK_TREND'
+  | 'VOLATILITY_SQUEEZE'
+  | 'MULTI_TIMEFRAME'
+  | 'AI_ASSISTED';
 
 export interface StrategyParameters {
   fastPeriod: number;
@@ -218,20 +224,119 @@ export interface StrategyParameters {
   macdSignalPeriod: number;
   stopDistancePct: number;
   takeProfitPct: number;
+  supertrendPeriod?: number;
+  supertrendMultiplier?: number;
+  bbPeriod?: number;
+  bbStdDev?: number;
+  zScoreThreshold?: number;
+  trailingStopAtrMult?: number;
+  enableAutoLifecycle?: boolean;
+}
+
+export interface MarketStructureSummary {
+  swingHigh?: number;
+  swingLow?: number;
+  structureBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  bosDetected: boolean;
+  chochDetected: boolean;
 }
 
 export interface IndicatorSnapshot {
   lastPrice: number;
   emaFast?: number;
   emaSlow?: number;
+  smaFast?: number;
+  smaSlow?: number;
+  supertrend?: number;
+  supertrendDirection?: 'UP' | 'DOWN';
   rsi?: number;
+  stochasticK?: number;
+  stochasticD?: number;
+  cci?: number;
   atr?: number;
   macdLine?: number;
   macdSignal?: number;
   macdHistogram?: number;
   channelHigh?: number;
   channelLow?: number;
+  bollingerUpper?: number;
+  bollingerMiddle?: number;
+  bollingerLower?: number;
+  bollingerBandwidth?: number;
+  keltnerUpper?: number;
+  keltnerLower?: number;
+  vwap?: number;
+  obv?: number;
+  kama?: number;
+  zScore?: number;
+  rollingVolatility?: number;
+  adx?: number;
+  marketStructure?: MarketStructureSummary;
   computedAt: number;
+}
+
+export type MarketRegimeType =
+  | 'TRENDING'
+  | 'RANGING'
+  | 'HIGH_VOLATILITY'
+  | 'LOW_VOLATILITY'
+  | 'REVERSAL'
+  | 'ABNORMAL';
+
+export interface TimeframeIntelligenceSummary {
+  resolution: ChartResolution;
+  trend: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  rsi?: number;
+  regime: MarketRegimeType;
+}
+
+export interface MarketIntelligenceReport {
+  epic: string;
+  resolution: ChartResolution;
+  timestamp: number;
+  regime: MarketRegimeType;
+  confidence: number;
+  trendDirection: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  trendStrength: number;
+  volatilityState: 'LOW' | 'NORMAL' | 'HIGH' | 'EXTREME';
+  atrPct: number;
+  zScore: number;
+  momentumScore: number;
+  supportLevels: number[];
+  resistanceLevels: number[];
+  structureBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  marketStatus: string;
+  tradeableNow: boolean;
+  liquiditySpreadPct: number;
+  sentimentLongPct?: number;
+  sentimentShortPct?: number;
+  anomalies: string[];
+  multiTimeframe: TimeframeIntelligenceSummary[];
+  indicators: IndicatorSnapshot;
+}
+
+export interface CorrelationPair {
+  epicA: string;
+  epicB: string;
+  correlation: number;
+}
+
+export type StrategyOrchestratorStatus =
+  | 'ELIGIBLE'
+  | 'REGIME_FILTERED'
+  | 'CONFLICT_SUPPRESSED'
+  | 'CORRELATION_CAPPED'
+  | 'AUTO_SUSPENDED';
+
+export interface BacktestSummary {
+  ranAt: number;
+  barsEvaluated: number;
+  totalTrades: number;
+  winRatePct: number;
+  profitFactor: number;
+  netReturnPct: number;
+  maxDrawdownPct: number;
+  sharpeEstimate: number;
 }
 
 export interface StrategySignalEvent {
@@ -257,12 +362,68 @@ export interface StrategyConfig {
   maxCapitalExposure: number;
   enabled: boolean;
   armed: boolean;
+  version?: number;
+  orchestratorStatus?: StrategyOrchestratorStatus;
+  orchestratorReason?: string;
+  lastBacktest?: BacktestSummary | null;
   parameters: StrategyParameters;
   lastIndicator: IndicatorSnapshot | null;
   lastSignal: StrategySignalEvent | null;
   lastEvaluatedAt: number | null;
   lastOrderAt: number | null;
   ordersSubmittedCount: number;
+}
+
+export type LifecycleStage = 'ENTRY' | 'PROTECT' | 'TRAIL' | 'RE_EVALUATE' | 'EXIT';
+
+export interface LifecycleEventRecord {
+  eventId: string;
+  dealId: string;
+  epic: string;
+  stage: LifecycleStage;
+  action: string;
+  reason: string;
+  previousStopLevel?: number;
+  newStopLevel?: number;
+  previousProfitLevel?: number;
+  newProfitLevel?: number;
+  unrealizedPnl?: number;
+  orderId?: string;
+  timestamp: number;
+}
+
+export interface PositionLifecycleState {
+  dealId: string;
+  epic: string;
+  autoManaged: boolean;
+  stage: LifecycleStage;
+  trailingMode: 'ATR_DYNAMIC' | 'STRUCTURE' | 'OFF';
+  healthScore: number;
+  thesisStatus: 'INTACT' | 'WEAKENING' | 'INVALIDATED';
+  lastEvaluatedAt: number;
+  lastActionNote: string;
+  initialStopLevel?: number;
+  initialProfitLevel?: number;
+}
+
+export interface AiAdvisoryInsight {
+  generatedAt: number;
+  model: string;
+  marketSummary: string;
+  regimeValidation: string;
+  topStrategyRecommendations: Array<{
+    strategyId: string;
+    verdict: 'BOOST' | 'KEEP' | 'CAUTION' | 'PAUSE';
+    rationale: string;
+  }>;
+  openPositionGuidance: Array<{
+    dealId: string;
+    epic: string;
+    posture: 'HOLD' | 'TIGHTEN_STOP' | 'TAKE_PARTIAL_OR_EXIT';
+    rationale: string;
+  }>;
+  anomalyAlerts: string[];
+  advisoryDisclaimer: string;
 }
 
 export interface RiskPolicy {
@@ -274,13 +435,15 @@ export interface RiskPolicy {
   maxFeedStalenessMs: number;
   minSecondsBetweenStrategyOrders: number;
   haltOnReconciliationMismatch: boolean;
+  maxCorrelationExposure?: number;
+  autoLifecycleManagement?: boolean;
 }
 
 export interface RiskDecisionAudit {
   id: string;
   timestamp: number;
   internalOrderId: string;
-  source: 'MANUAL' | 'STRATEGY';
+  source: 'MANUAL' | 'STRATEGY' | 'LIFECYCLE';
   strategyId?: string;
   epic: string;
   direction: OrderDirection;
@@ -309,6 +472,7 @@ export interface StreamBudgetState {
 
 export interface SystemHealth {
   environment: BrokerEnvironment | null;
+  liveExecutionAllowed: boolean;
   restConnected: boolean;
   wsConnected: boolean;
   subscribedCount: number;
@@ -333,6 +497,11 @@ export interface WorkspaceSnapshot {
   riskAudits: RiskDecisionAudit[];
   reconciliation: ReconciliationReport | null;
   health: SystemHealth;
+  marketIntelligence?: Record<string, MarketIntelligenceReport>;
+  correlations?: CorrelationPair[];
+  lifecycleStates?: Record<string, PositionLifecycleState>;
+  lifecycleEvents?: LifecycleEventRecord[];
+  aiAdvisory?: AiAdvisoryInsight | null;
 }
 
 export type WsServerEvent =
@@ -340,8 +509,30 @@ export type WsServerEvent =
   | { type: 'quote'; payload: LiveQuote }
   | { type: 'candle'; payload: { epic: string; resolution: ChartResolution; candle: OhlcCandle } }
   | { type: 'strategies'; payload: { strategies: StrategyConfig[]; signals: StrategySignalEvent[] } }
-  | { type: 'orders'; payload: { orderLedger: OrderLedgerRecord[]; positions: PositionRecord[]; workingOrders: WorkingOrderRecord[] } }
+  | {
+      type: 'orders';
+      payload: {
+        orderLedger: OrderLedgerRecord[];
+        positions: PositionRecord[];
+        workingOrders: WorkingOrderRecord[];
+      };
+    }
   | { type: 'risk'; payload: { riskPolicy: RiskPolicy; riskAudits: RiskDecisionAudit[] } }
   | { type: 'reconciliation'; payload: ReconciliationReport }
   | { type: 'health'; payload: SystemHealth }
+  | {
+      type: 'intelligence';
+      payload: {
+        marketIntelligence: Record<string, MarketIntelligenceReport>;
+        correlations: CorrelationPair[];
+      };
+    }
+  | {
+      type: 'lifecycle';
+      payload: {
+        lifecycleStates: Record<string, PositionLifecycleState>;
+        lifecycleEvents: LifecycleEventRecord[];
+      };
+    }
+  | { type: 'ai_advisory'; payload: AiAdvisoryInsight }
   | { type: 'session_closed'; payload: { reason: string } };

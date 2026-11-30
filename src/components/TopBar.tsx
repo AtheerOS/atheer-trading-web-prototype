@@ -14,6 +14,7 @@ interface TopBarProps {
 
 const TAB_TITLES: Record<WorkspaceTab, string> = {
   terminal: 'Trading Terminal',
+  intelligence: 'Market Intelligence',
   markets: 'Market Explorer',
   strategies: 'Strategy Studio',
   orders: 'Orders & Positions',

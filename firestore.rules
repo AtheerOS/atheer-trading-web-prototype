@@ -1,0 +1,522 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Security & Integrity Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'engineeringtxw@gmail.com'
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function hasValidUserRoot(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.ownerId == userId;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidPositiveNumber(val) {
+      return (val is int || val is float) && val > 0;
+    }
+
+    function isValidNonNegativeNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    // 3. Entity Validation Blueprints (Never reference existing() or diff())
+
+    function isValidUserRoot(data, userId) {
+      return data.keys().hasAll(['ownerId', 'preferredEnvironment', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'preferredEnvironment', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.preferredEnvironment in ['demo', 'live'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        isValidString(data.email, 3, 254) &&
+        (!('displayName' in data) || isValidString(data.displayName, 0, 120)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStrategy(data, userId, strategyId) {
+      return data.keys().hasAll([
+          'ownerId', 'strategyId', 'name', 'template', 'epic', 'resolution',
+          'orderSize', 'maxCapitalExposure', 'enabled', 'armed', 'version',
+          'parameters', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'strategyId', 'name', 'template', 'epic', 'resolution',
+          'orderSize', 'maxCapitalExposure', 'enabled', 'armed', 'version',
+          'parameters', 'orchestratorStatus', 'lastBacktest', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        isValidId(data.strategyId) &&
+        data.strategyId == strategyId &&
+        isValidString(data.name, 1, 120) &&
+        data.template in [
+          'EMA_CROSSOVER', 'RSI_MEAN_REVERSION', 'ATR_BREAKOUT', 'MACD_MOMENTUM',
+          'PULLBACK_TREND', 'VOLATILITY_SQUEEZE', 'MULTI_TIMEFRAME', 'AI_ASSISTED'
+        ] &&
+        isValidString(data.epic, 1, 40) &&
+        data.resolution in ['MINUTE', 'MINUTE_5', 'MINUTE_15', 'MINUTE_30', 'HOUR', 'HOUR_4', 'DAY', 'WEEK'] &&
+        isValidPositiveNumber(data.orderSize) &&
+        isValidPositiveNumber(data.maxCapitalExposure) &&
+        data.enabled is bool &&
+        data.armed is bool &&
+        isValidPositiveNumber(data.version) &&
+        data.parameters is map &&
+        data.parameters.size() <= 30 &&
+        (!('orchestratorStatus' in data) || isValidString(data.orchestratorStatus, 1, 80)) &&
+        (!('lastBacktest' in data) || (data.lastBacktest is map && data.lastBacktest.size() <= 16)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRiskPolicy(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'killSwitchActive', 'maxDailyLoss', 'maxGrossExposure',
+          'maxSingleOrderSize', 'maxOpenPositions', 'maxFeedStalenessMs',
+          'minSecondsBetweenStrategyOrders', 'haltOnReconciliationMismatch',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'killSwitchActive', 'maxDailyLoss', 'maxGrossExposure',
+          'maxSingleOrderSize', 'maxOpenPositions', 'maxFeedStalenessMs',
+          'minSecondsBetweenStrategyOrders', 'haltOnReconciliationMismatch',
+          'maxCorrelationExposure', 'autoLifecycleManagement',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.killSwitchActive is bool &&
+        isValidPositiveNumber(data.maxDailyLoss) &&
+        isValidPositiveNumber(data.maxGrossExposure) &&
+        isValidPositiveNumber(data.maxSingleOrderSize) &&
+        isValidPositiveNumber(data.maxOpenPositions) &&
+        isValidPositiveNumber(data.maxFeedStalenessMs) &&
+        isValidPositiveNumber(data.minSecondsBetweenStrategyOrders) &&
+        data.haltOnReconciliationMismatch is bool &&
+        (!('maxCorrelationExposure' in data) || isValidPositiveNumber(data.maxCorrelationExposure)) &&
+        (!('autoLifecycleManagement' in data) || data.autoLifecycleManagement is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderLedger(data, userId, orderId) {
+      return data.keys().hasAll([
+          'ownerId', 'internalOrderId', 'idempotencyKey', 'source', 'epic',
+          'orderKind', 'direction', 'size', 'state', 'createdAtMs', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'internalOrderId', 'idempotencyKey', 'source', 'action',
+          'strategyId', 'strategyName', 'epic', 'orderKind', 'direction', 'size',
+          'requestedLevel', 'stopLevel', 'profitLevel', 'state', 'dealReference',
+          'dealId', 'reservedExposure', 'reason', 'createdAtMs', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        isValidId(data.internalOrderId) &&
+        data.internalOrderId == orderId &&
+        isValidString(data.idempotencyKey, 1, 128) &&
+        data.source in ['MANUAL', 'STRATEGY', 'LIFECYCLE'] &&
+        (!('action' in data) || data.action in ['OPEN', 'CLOSE', 'MODIFY', 'CANCEL']) &&
+        (!('strategyId' in data) || isValidString(data.strategyId, 1, 128)) &&
+        (!('strategyName' in data) || isValidString(data.strategyName, 1, 120)) &&
+        isValidString(data.epic, 1, 40) &&
+        data.orderKind in ['MARKET', 'LIMIT', 'STOP'] &&
+        data.direction in ['BUY', 'SELL'] &&
+        isValidNonNegativeNumber(data.size) &&
+        (!('requestedLevel' in data) || isValidPositiveNumber(data.requestedLevel)) &&
+        (!('stopLevel' in data) || isValidPositiveNumber(data.stopLevel)) &&
+        (!('profitLevel' in data) || isValidPositiveNumber(data.profitLevel)) &&
+        data.state in [
+          'PENDING_RISK', 'REJECTED', 'APPROVED', 'SUBMITTED',
+          'PENDING_CONFIRMATION', 'CONFIRMED', 'BROKER_REJECTED', 'UNRESOLVED'
+        ] &&
+        (!('dealReference' in data) || isValidString(data.dealReference, 1, 128)) &&
+        (!('dealId' in data) || isValidString(data.dealId, 1, 128)) &&
+        (!('reservedExposure' in data) || isValidNonNegativeNumber(data.reservedExposure)) &&
+        (!('reason' in data) || isValidString(data.reason, 0, 500)) &&
+        isValidPositiveNumber(data.createdAtMs) &&
+        isValidPositiveNumber(data.updatedAtMs) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRiskAudit(data, userId, auditId) {
+      return data.keys().hasAll([
+          'ownerId', 'auditId', 'internalOrderId', 'source', 'epic',
+          'direction', 'size', 'approved', 'reasons', 'estimatedExposure',
+          'timestampMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'auditId', 'internalOrderId', 'source', 'strategyId',
+          'epic', 'direction', 'size', 'approved', 'reasons', 'estimatedExposure',
+          'timestampMs', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        isValidId(data.auditId) &&
+        data.auditId == auditId &&
+        isValidString(data.internalOrderId, 1, 128) &&
+        data.source in ['MANUAL', 'STRATEGY', 'LIFECYCLE'] &&
+        (!('strategyId' in data) || isValidString(data.strategyId, 1, 128)) &&
+        isValidString(data.epic, 1, 40) &&
+        data.direction in ['BUY', 'SELL'] &&
+        isValidNonNegativeNumber(data.size) &&
+        data.approved is bool &&
+        data.reasons is list &&
+        data.reasons.size() >= 1 &&
+        data.reasons.size() <= 25 &&
+        data.reasons[0] is string &&
+        data.reasons[0].size() <= 500 &&
+        isValidNonNegativeNumber(data.estimatedExposure) &&
+        isValidPositiveNumber(data.timestampMs) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLifecycleEvent(data, userId, eventId) {
+      return data.keys().hasAll([
+          'ownerId', 'eventId', 'dealId', 'epic', 'stage', 'action',
+          'reason', 'timestampMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'eventId', 'dealId', 'epic', 'stage', 'action', 'reason',
+          'previousStopLevel', 'newStopLevel', 'previousProfitLevel', 'newProfitLevel',
+          'unrealizedPnl', 'orderId', 'timestampMs', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        isValidId(data.eventId) &&
+        data.eventId == eventId &&
+        isValidString(data.dealId, 1, 128) &&
+        isValidString(data.epic, 1, 40) &&
+        data.stage in ['ENTRY', 'PROTECT', 'TRAIL', 'RE_EVALUATE', 'EXIT'] &&
+        isValidString(data.action, 1, 64) &&
+        isValidString(data.reason, 1, 500) &&
+        (!('previousStopLevel' in data) || isValidPositiveNumber(data.previousStopLevel)) &&
+        (!('newStopLevel' in data) || isValidPositiveNumber(data.newStopLevel)) &&
+        (!('previousProfitLevel' in data) || isValidPositiveNumber(data.previousProfitLevel)) &&
+        (!('newProfitLevel' in data) || isValidPositiveNumber(data.newProfitLevel)) &&
+        (!('unrealizedPnl' in data) || (data.unrealizedPnl is int || data.unrealizedPnl is float)) &&
+        (!('orderId' in data) || isValidString(data.orderId, 1, 128)) &&
+        isValidPositiveNumber(data.timestampMs) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRegimeSnapshot(data, userId, snapshotId) {
+      return data.keys().hasAll([
+          'ownerId', 'snapshotId', 'epic', 'resolution', 'regime',
+          'confidence', 'trendDirection', 'timestampMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'snapshotId', 'epic', 'resolution', 'regime', 'confidence',
+          'trendDirection', 'volatilityState', 'momentumScore', 'timestampMs', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        isValidId(data.snapshotId) &&
+        data.snapshotId == snapshotId &&
+        isValidString(data.epic, 1, 40) &&
+        isValidString(data.resolution, 1, 24) &&
+        data.regime in ['TRENDING', 'RANGING', 'HIGH_VOLATILITY', 'LOW_VOLATILITY', 'REVERSAL', 'ABNORMAL'] &&
+        isValidNonNegativeNumber(data.confidence) &&
+        data.confidence <= 100 &&
+        data.trendDirection in ['BULLISH', 'BEARISH', 'NEUTRAL'] &&
+        (!('volatilityState' in data) || isValidString(data.volatilityState, 1, 40)) &&
+        (!('momentumScore' in data) || (data.momentumScore is int || data.momentumScore is float)) &&
+        isValidPositiveNumber(data.timestampMs) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReconciliationRun(data, userId, runId) {
+      return data.keys().hasAll([
+          'ownerId', 'runId', 'checkedAtMs', 'brokerPositionCount',
+          'brokerWorkingOrderCount', 'unresolvedOrdersCount', 'discrepancies',
+          'inSync', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'runId', 'checkedAtMs', 'brokerPositionCount',
+          'brokerWorkingOrderCount', 'unresolvedOrdersCount', 'discrepancies',
+          'inSync', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        isValidId(data.runId) &&
+        data.runId == runId &&
+        isValidPositiveNumber(data.checkedAtMs) &&
+        isValidNonNegativeNumber(data.brokerPositionCount) &&
+        isValidNonNegativeNumber(data.brokerWorkingOrderCount) &&
+        isValidNonNegativeNumber(data.unresolvedOrdersCount) &&
+        data.discrepancies is list &&
+        data.discrepancies.size() <= 50 &&
+        (data.discrepancies.size() == 0 || (data.discrepancies[0] is string && data.discrepancies[0].size() <= 500)) &&
+        data.inSync is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Match Blocks
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedOwner(adminId);
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(userId) &&
+        isVerifiedOwner(userId) &&
+        isValidUserRoot(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserRoot(incoming(), userId) && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['preferredEnvironment', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+
+      match /profile/{profileId} {
+        allow get: if isValidId(userId) && isValidId(profileId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId) &&
+          isValidId(profileId) &&
+          profileId == 'private' &&
+          isVerifiedOwner(userId) &&
+          isValidPrivateProfile(incoming(), userId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(profileId) &&
+          profileId == 'private' &&
+          isVerifiedUser() &&
+          isValidPrivateProfile(incoming(), userId) &&
+          hasValidUserRoot(userId) && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+            )
+          );
+        allow delete: if isAdmin();
+      }
+
+      match /strategies/{strategyId} {
+        allow get: if isValidId(userId) && isValidId(strategyId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(strategyId) &&
+          isVerifiedOwner(userId) &&
+          isValidStrategy(incoming(), userId, strategyId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(strategyId) &&
+          isVerifiedUser() &&
+          isValidStrategy(incoming(), userId, strategyId) &&
+          hasValidUserRoot(userId) && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().strategyId == existing().strategyId &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedAt == request.time && (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name', 'epic', 'resolution', 'orderSize', 'maxCapitalExposure',
+                  'enabled', 'armed', 'version', 'parameters', 'orchestratorStatus',
+                  'lastBacktest', 'updatedAt'
+                ]) ||
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'enabled', 'armed', 'orchestratorStatus', 'updatedAt'
+                ])
+              )
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(strategyId) && isVerifiedOwner(userId) && hasValidUserRoot(userId);
+      }
+
+      match /riskPolicies/{policyId} {
+        allow get: if isValidId(userId) && isValidId(policyId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(policyId) &&
+          policyId == 'active' &&
+          isVerifiedOwner(userId) &&
+          isValidRiskPolicy(incoming(), userId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(policyId) &&
+          policyId == 'active' &&
+          isVerifiedUser() &&
+          isValidRiskPolicy(incoming(), userId) &&
+          hasValidUserRoot(userId) && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedAt == request.time && (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'killSwitchActive', 'maxDailyLoss', 'maxGrossExposure',
+                  'maxSingleOrderSize', 'maxOpenPositions', 'maxFeedStalenessMs',
+                  'minSecondsBetweenStrategyOrders', 'haltOnReconciliationMismatch',
+                  'maxCorrelationExposure', 'autoLifecycleManagement', 'updatedAt'
+                ]) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['killSwitchActive', 'updatedAt'])
+              )
+            )
+          );
+        allow delete: if isAdmin();
+      }
+
+      match /orderLedger/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(orderId) &&
+          isVerifiedOwner(userId) &&
+          isValidOrderLedger(incoming(), userId, orderId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(orderId) &&
+          isVerifiedUser() &&
+          isValidOrderLedger(incoming(), userId, orderId) &&
+          hasValidUserRoot(userId) && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              !(existing().state in ['CONFIRMED', 'REJECTED', 'BROKER_REJECTED']) &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().internalOrderId == existing().internalOrderId &&
+              incoming().idempotencyKey == existing().idempotencyKey &&
+              incoming().createdAtMs == existing().createdAtMs &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'state', 'dealReference', 'dealId', 'reservedExposure',
+                'reason', 'updatedAtMs', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isAdmin();
+      }
+
+      match /riskAudits/{auditId} {
+        allow get: if isValidId(userId) && isValidId(auditId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(auditId) &&
+          isVerifiedOwner(userId) &&
+          isValidRiskAudit(incoming(), userId, auditId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time;
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      match /lifecycleEvents/{eventId} {
+        allow get: if isValidId(userId) && isValidId(eventId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(eventId) &&
+          isVerifiedOwner(userId) &&
+          isValidLifecycleEvent(incoming(), userId, eventId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time;
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      match /regimeSnapshots/{snapshotId} {
+        allow get: if isValidId(userId) && isValidId(snapshotId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(snapshotId) &&
+          isVerifiedOwner(userId) &&
+          isValidRegimeSnapshot(incoming(), userId, snapshotId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time;
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      match /reconciliationRuns/{runId} {
+        allow get: if isValidId(userId) && isValidId(runId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(runId) &&
+          isVerifiedOwner(userId) &&
+          isValidReconciliationRun(incoming(), userId, runId) &&
+          hasValidUserRoot(userId) &&
+          incoming().createdAt == request.time;
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
+      }
+    }
+  }
+}

@@ -223,16 +223,22 @@ function mapInstrumentFromApi(raw: Record<string, unknown>, details?: Record<str
   };
 }
 
+export interface CapitalClientOptions {
+  fetchImpl?: typeof fetch;
+}
+
 export class CapitalRestClient {
   private readonly environment: BrokerEnvironment;
   private readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
   private readonly generalLimiter = new SlidingWindowRateLimiter(9, 1000, 35);
   private readonly executionLimiter = new SlidingWindowRateLimiter(8, 1000, 120);
   private creds: SessionCredentials | null = null;
 
-  constructor(environment: BrokerEnvironment) {
+  constructor(environment: BrokerEnvironment, options?: CapitalClientOptions) {
     this.environment = environment;
     this.baseUrl = CAPITAL_REST_BASES[environment];
+    this.fetchImpl = options?.fetchImpl ?? fetch;
   }
 
   getEnvironment(): BrokerEnvironment {
@@ -279,7 +285,7 @@ export class CapitalRestClient {
       }
 
       const startedAt = Date.now();
-      const response = await fetch(url.toString(), {
+      const response = await this.fetchImpl(url.toString(), {
         method,
         headers,
         body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -714,9 +720,9 @@ export class CapitalRestClient {
     return res.data;
   }
 
-  async confirmDeal(dealReference: string): Promise<DealConfirmResult> {
+  async confirmDeal(dealReference: string, maxAttempts = 5): Promise<DealConfirmResult> {
     let lastError: unknown;
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const res = await this.rawRequest<DealConfirmResult>(
           'GET',
@@ -727,11 +733,24 @@ export class CapitalRestClient {
         }
       } catch (err) {
         lastError = err;
+        // Authoritative 400/401/403 from broker doesn't need extra retries
+        if (err instanceof CapitalApiError && err.status >= 400 && err.status < 404) {
+          throw err;
+        }
       }
-      await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+      }
     }
-    if (lastError instanceof Error) throw lastError;
-    throw new CapitalApiError(`Deal confirmation unresolved for ${dealReference}`, 504);
+    if (lastError instanceof CapitalApiError && lastError.status < 500 && lastError.status !== 404) {
+      throw lastError;
+    }
+    const detail = lastError instanceof Error ? `: ${lastError.message}` : '';
+    throw new CapitalApiError(
+      `Deal confirmation unresolved for ${dealReference}${detail}`,
+      504,
+      'CONFIRMATION_UNRESOLVED',
+    );
   }
 
   async getActivityHistory(from?: string, to?: string): Promise<ActivityItem[]> {
@@ -789,6 +808,7 @@ export class CapitalStreamClient {
   private cst: string;
   private securityToken: string;
   private readonly handlers: StreamHandlers;
+  private readonly disableSocket: boolean;
   private quoteEpics: string[] = [];
   private ohlcPairs: Array<{ epic: string; resolution: ChartResolution }> = [];
   private pingTimer: NodeJS.Timeout | null = null;
@@ -796,10 +816,16 @@ export class CapitalStreamClient {
   private correlationSeq = 1;
   private intentionallyClosed = false;
 
-  constructor(cst: string, securityToken: string, handlers: StreamHandlers) {
+  constructor(
+    cst: string,
+    securityToken: string,
+    handlers: StreamHandlers,
+    options?: { disableSocket?: boolean },
+  ) {
     this.cst = cst;
     this.securityToken = securityToken;
     this.handlers = handlers;
+    this.disableSocket = Boolean(options?.disableSocket);
   }
 
   updateTokens(cst: string, securityToken: string) {
@@ -811,6 +837,10 @@ export class CapitalStreamClient {
   connect() {
     this.intentionallyClosed = false;
     this.cleanupSocket();
+
+    if (this.disableSocket) {
+      return;
+    }
 
     const ws = new WebSocket(CAPITAL_WS_URL);
     this.ws = ws;

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 import type { ActivityItem, TransactionItem, WorkspaceSnapshot } from '../types/trading';
 import {
   cancelWorkingOrder,
   closePosition,
+  evaluatePositionsLifecycle,
   fetchActivityHistory,
   fetchTransactionHistory,
   modifyPosition,
+  updatePositionLifecycleConfig,
 } from '../lib/api';
 
 interface OrdersPositionsWorkspaceProps {
@@ -18,7 +20,9 @@ export const OrdersPositionsWorkspace: React.FC<OrdersPositionsWorkspaceProps> =
   snapshot,
   onRefreshSnapshot,
 }) => {
-  const [subTab, setSubTab] = useState<'positions' | 'working' | 'activity' | 'transactions'>('positions');
+  const [subTab, setSubTab] = useState<
+    'positions' | 'lifecycle' | 'working' | 'activity' | 'transactions'
+  >('positions');
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -77,39 +81,77 @@ export const OrdersPositionsWorkspace: React.FC<OrdersPositionsWorkspaceProps> =
     }
   };
 
+  const handleToggleAutoManage = async (dealId: string, current: boolean) => {
+    setError(null);
+    try {
+      await updatePositionLifecycleConfig(dealId, { autoManaged: !current });
+      onRefreshSnapshot();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update lifecycle setting');
+    }
+  };
+
+  const handleEvaluateLifecycle = async () => {
+    setLoadingHistory(true);
+    setError(null);
+    try {
+      await evaluatePositionsLifecycle();
+      onRefreshSnapshot();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lifecycle evaluation failed');
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const lifecycleEvents = snapshot.lifecycleEvents ?? [];
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-400/15 pb-4">
         <div>
           <h1 className="font-display text-xl font-semibold text-slate-100">
-            Positions, Working Orders &amp; Broker History
+            Positions, Trade Lifecycle &amp; Broker History
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            Manage open Capital.com positions, modify stop/limit protections, and audit account
-            activity and financial transactions.
+            Manage open Capital.com positions, autonomous trailing protection &amp; thesis checks,
+            and audit account activity and transactions.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (subTab === 'activity' || subTab === 'transactions') {
-              void loadBrokerHistory(subTab);
-            } else {
-              onRefreshSnapshot();
-            }
-          }}
-          className="inline-flex items-center gap-2 rounded-md border border-slate-400/20 bg-[#162033] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-[#1E293B]"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loadingHistory ? 'animate-spin' : ''}`} />
-          Sync from Capital.com
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            disabled={loadingHistory}
+            onClick={() => void handleEvaluateLifecycle()}
+            className="inline-flex items-center gap-2 rounded-md border border-blue-500/35 bg-blue-950/30 px-3.5 py-2 text-xs font-medium text-blue-200 hover:bg-blue-900/40"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Evaluate Lifecycle
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (subTab === 'activity' || subTab === 'transactions') {
+                void loadBrokerHistory(subTab);
+              } else {
+                onRefreshSnapshot();
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-md border border-slate-400/20 bg-[#162033] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-[#1E293B]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingHistory ? 'animate-spin' : ''}`} />
+            Sync from Capital.com
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
             { id: 'positions', label: `Open Positions (${snapshot.positions.length})` },
+            { id: 'lifecycle', label: `Lifecycle Timeline (${lifecycleEvents.length})` },
             { id: 'working', label: `Working Orders (${snapshot.workingOrders.length})` },
             { id: 'activity', label: 'Capital.com Activity History' },
             { id: 'transactions', label: 'Transaction Ledger' },
@@ -153,6 +195,7 @@ export const OrdersPositionsWorkspace: React.FC<OrdersPositionsWorkspaceProps> =
                 <th className="px-4 py-3 text-right">Entry</th>
                 <th className="px-4 py-3 text-right">Stop Loss</th>
                 <th className="px-4 py-3 text-right">Take Profit</th>
+                <th className="px-4 py-3">Lifecycle Health</th>
                 <th className="px-4 py-3 text-right">P&amp;L</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -160,13 +203,16 @@ export const OrdersPositionsWorkspace: React.FC<OrdersPositionsWorkspaceProps> =
             <tbody className="divide-y divide-slate-400/10">
               {snapshot.positions.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                     No open positions reported by Capital.com.
                   </td>
                 </tr>
               ) : (
                 snapshot.positions.map((pos) => {
                   const isEditing = editingDealId === pos.dealId;
+                  const lc = snapshot.lifecycleStates?.[pos.dealId];
+                  const autoManaged =
+                    lc?.autoManaged ?? Boolean(snapshot.riskPolicy.autoLifecycleManagement ?? true);
                   return (
                     <tr key={pos.dealId} className="hover:bg-[#162033]">
                       <td className="px-4 py-3 font-mono text-slate-400">{pos.dealId}</td>
@@ -209,6 +255,32 @@ export const OrdersPositionsWorkspace: React.FC<OrdersPositionsWorkspaceProps> =
                         ) : (
                           <span className="text-slate-300">{pos.profitLevel ?? '—'}</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px]">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={
+                              lc?.thesisStatus === 'INVALIDATED'
+                                ? 'text-red-400'
+                                : lc?.thesisStatus === 'WEAKENING'
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-400'
+                            }
+                          >
+                            {lc ? `${lc.stage} · ${lc.healthScore}/100` : 'MONITORING'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleAutoManage(pos.dealId, autoManaged)}
+                            className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                              autoManaged
+                                ? 'border-blue-500/40 text-blue-300'
+                                : 'border-slate-500/30 text-slate-500'
+                            }`}
+                          >
+                            {autoManaged ? 'AUTO' : 'MANUAL'}
+                          </button>
+                        </div>
                       </td>
                       <td
                         className={`px-4 py-3 text-right font-mono tabular-nums ${
@@ -265,6 +337,47 @@ export const OrdersPositionsWorkspace: React.FC<OrdersPositionsWorkspaceProps> =
                     </tr>
                   );
                 })
+              )}
+            </tbody>
+          </table>
+        )}
+
+        {subTab === 'lifecycle' && (
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-400/15 text-[11px] font-medium text-slate-400">
+              <tr>
+                <th className="px-4 py-3">Time</th>
+                <th className="px-4 py-3">Deal ID</th>
+                <th className="px-4 py-3">Epic</th>
+                <th className="px-4 py-3">Stage</th>
+                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Stop Change</th>
+                <th className="px-4 py-3">Rationale</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-400/10">
+              {lifecycleEvents.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    No autonomous trade lifecycle modifications recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                lifecycleEvents.map((ev) => (
+                  <tr key={ev.eventId} className="hover:bg-[#162033]">
+                    <td className="px-4 py-3 font-mono tabular-nums text-slate-400">
+                      {new Date(ev.timestamp).toLocaleTimeString()}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-300">{ev.dealId}</td>
+                    <td className="px-4 py-3 font-medium text-slate-100">{ev.epic}</td>
+                    <td className="px-4 py-3 font-mono text-blue-300">{ev.stage}</td>
+                    <td className="px-4 py-3 font-mono text-emerald-400">{ev.action}</td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-slate-300">
+                      {ev.previousStopLevel ?? '—'} → {ev.newStopLevel ?? 'Closed'}
+                    </td>
+                    <td className="px-4 py-3 text-slate-300">{ev.reason}</td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
